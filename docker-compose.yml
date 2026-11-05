@@ -1,0 +1,19 @@
+# docker compose up -d --build
+# docker compose exec ollama ollama pull qwen2.5:7b      (once; use qwen2.5:3b on a weak machine)
+services:
+  antispy:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      ANTISPY_CLOUD_URL: https://api.openai.com/v1
+      ANTISPY_LOCAL_URL: http://ollama:11434/v1
+      ANTISPY_LOCAL_MODEL: qwen2.5:7b
+      ANTISPY_AUDIT_FILE: /data/audit.jsonl
+    volumes: ["audit:/data"]
+    depends_on: [ollama]
+  ollama:
+    image: ollama/ollama
+    volumes: ["ollama:/root/.ollama"]
+volumes:
+  audit: {}
+  ollama: {}
