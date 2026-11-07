@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Spy Chat</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mute:#667085;--line:#e4e7ec;--accent:#0b6e4f;
+--allow:#475467;--redact:#b54708;--local:#175cd3;--block:#b42318;--ph:#fef0c7;--phink:#7a2e0e;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--ink:#e8eaed;--mute:#98a2b3;--line:#2a303a;--accent:#3ccf91;
+--allow:#98a2b3;--redact:#f79009;--local:#53b1fd;--block:#f97066;--ph:#4a2f0a;--phink:#fdb022}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 220px}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:22px;margin:0}
+.sub,.mute{color:var(--mute)}
+.mute{font-size:14px}
+a{color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.lbl{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
+.box{white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;
+font:14px/1.5 var(--mono);margin:0}
+.ph{background:var(--ph);color:var(--phink);border-radius:4px;padding:0 3px;font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+@media (max-width:760px){.cols{grid-template-columns:1fr}}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1.5px solid currentColor}
+.ALLOW{color:var(--allow)}.REDACT{color:var(--redact)}.ROUTE_LOCAL{color:var(--local)}.BLOCK{color:var(--block)}
+.verdict{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.verdict .what{font-weight:600}
+.reply{min-height:1.5em}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px 16px}
+.dockin{max-width:980px;margin:0 auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.chip{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+textarea{width:100%;height:72px;resize:none;background:var(--card);color:var(--ink);border:1px solid var(--line);
+border-radius:10px;padding:10px 12px;font:15px/1.5 var(--mono)}
+.row{display:flex;gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap}
+button.send{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 18px;font:inherit;font-weight:600;cursor:pointer}
+button.send:disabled{opacity:.5;cursor:default}
+input.key{flex:1;min-width:180px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:13px var(--mono)}
+.empty{text-align:center;padding:40px 0;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Anti-Spy Chat</h1>
+  <span class="sub">Type anything you would be afraid to paste into an AI.</span>
+  <span class="mute" style="margin-left:auto"><a href="/">Dashboard</a></span>
+</header>
+<div id="log"><div class="empty" id="empty">Try one of the examples below, or type your own message.</div></div>
+</main>
+
+<div class="dock"><div class="dockin">
+  <div class="chips" id="chips"></div>
+  <textarea id="msg" spellcheck="false" placeholder="Type a message. Enter to send, Shift+Enter for a new line."></textarea>
+  <div class="row">
+    <button class="send" id="send">Send</button>
+    <input class="key" id="key" type="password" autocomplete="off" placeholder="Cloud API key (optional; kept in this tab only)">
+  </div>
+</div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+const SAMPLES = [
+  ['Phone and ID', 'Call Ahmad on 0791234567 or ahmad@example.jo about ID 9861012345. Write a short reminder.'],
+  ['Arabic digits', 'اتصل على ٠٧٩١٢٣٤٥٦٧ لو سمحت'],
+  ['Pasted code', 'Why is this slow? Answer in one sentence.\nfunc total(items []Item) float64 {\n    sum := 0.0\n    for _, it := range items {\n        sum += it.Price\n    }\n    return sum\n}'],
+  ['Internal use only', 'INTERNAL USE ONLY. Rewrite our Q3 pricing plan so it sounds friendlier.'],
+  ['Company code name', 'Summarise the status of Falcon-X, see https://wiki.corp.example.com/falcon'],
+  ['Clean question', 'Explain how goroutines work in Go, in two sentences.'],
+];
+for (const [name, text] of SAMPLES) {
+  const b = el('button', 'chip', name); b.type = 'button';
+  b.onclick = () => { $('msg').value = text; $('msg').focus(); };
+  $('chips').append(b);
+}
+
+const ROUTE_TEXT = {
+  ALLOW: 'Nothing sensitive found. Sent to the cloud AI as it is.',
+  REDACT: 'Secrets hidden. Sent to the cloud AI with placeholders; the real values are put back in the answer.',
+  ROUTE_LOCAL: 'Kept on this laptop. Answered by the local AI; nothing was sent to the cloud.',
+  BLOCK: 'Blocked. Nothing was sent anywhere.',
+};
+
+// shows text with [PHONE_1]-style placeholders highlighted (text nodes only, never HTML)
+function withPlaceholders(parent, text) {
+  text.split(/(\[[A-Z_]+_\d+\])/).forEach((part, i) => {
+    if (i % 2 === 1) parent.append(el('span', 'ph', part)); else if (part) parent.append(document.createTextNode(part));
+  });
+}
+
+function entities(counts) {
+  const k = Object.keys(counts || {}).sort();
+  return k.length ? k.map((t) => t + ' ×' + counts[t]).join(', ') : 'none';
+}
+
+function setVerdict(card, action, extra) {
+  const v = card.querySelector('.verdict'); v.replaceChildren();
+  const b = el('span', 'badge ' + action, action.replace('_', ' ')); v.append(b, el('span', 'what', ROUTE_TEXT[action] || ''));
+  if (extra) card.querySelector('.why').textContent = extra;
+}
+
+async function send() {
+  const text = $('msg').value.trim(); if (!text) return;
+  $('msg').value = ''; $('send').disabled = true; $('empty')?.remove();
+
+  const card = el('div', 'card');
+  card.append(el('p', 'lbl', 'You typed'));
+  card.append(el('pre', 'box', text));
+  const verdict = el('div', 'verdict'); verdict.style.marginTop = '12px'; verdict.append(el('span', 'mute', 'Checking…'));
+  card.append(verdict, el('div', 'mute why'));
+  const cols = el('div', 'cols'); card.append(cols);
+  const seen = el('div'); seen.append(el('p', 'lbl', 'What the cloud AI would see')); const seenBox = el('pre', 'box', '…'); seen.append(seenBox);
+  const rep = el('div'); const repLbl = el('p', 'lbl', 'Answer'); rep.append(repLbl); const repBox = el('pre', 'box reply'); rep.append(repBox);
+  cols.append(seen, rep);
+  $('log').append(card); card.scrollIntoView({ block: 'end', behavior: 'smooth' });
+
+  // 1. preview: what would the proxy do (fast, nothing is generated)
+  try {
+    const r = await fetch('/api/scan', { method: 'POST', body: JSON.stringify({ text }) });
+    const d = await r.json();
+    setVerdict(card, d.action, 'Found: ' + entities(d.counts));
+    seenBox.replaceChildren();
+    if (d.action === 'ROUTE_LOCAL') seenBox.textContent = 'Nothing. This message never leaves the laptop.';
+    else if (d.action === 'BLOCK') seenBox.textContent = 'Nothing. The request is refused.';
+    else withPlaceholders(seenBox, d.redacted);
+  } catch (e) { seenBox.textContent = 'Could not reach the proxy.'; }
+
+  // 2. the real request, streamed
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    const key = $('key').value.trim(); if (key) headers['Authorization'] = 'Bearer ' + key;
+    const resp = await fetch('/v1/chat/completions', { method: 'POST', headers,
+      body: JSON.stringify({ model: 'gpt-4o', stream: true, messages: [{ role: 'user', content: text }] }) });
+    const action = resp.headers.get('X-Antispy-Action'), route = resp.headers.get('X-Antispy-Route');
+    if (action) setVerdict(card, action);
+    if (!resp.ok) {
+      let msg = 'Request failed (' + resp.status + ').';
+      try { msg = (await resp.json()).error.message || msg; } catch (e) {}
+      repBox.textContent = msg; return;
+    }
+    repLbl.textContent = route === 'local' ? 'Answer (local AI)' : 'Answer (cloud AI)';
+    const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = '', out = '', cut = false;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+        try {
+          const ch = JSON.parse(data).choices?.[0];
+          if (ch?.delta?.content) { out += ch.delta.content; repBox.textContent = out; }
+          if (ch?.finish_reason === 'content_filter') cut = true;
+        } catch (e) {}
+      }
+    }
+    if (cut) repBox.textContent = out + '\n[reply stopped: it contained a secret]';
+    if (!out && !cut) repBox.textContent = '(empty answer)';
+  } catch (e) { repBox.textContent = 'Could not reach the proxy.'; }
+  finally { $('send').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
+}
+
+$('send').onclick = send;
+$('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+</script>
+</body>
+</html>

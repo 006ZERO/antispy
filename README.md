@@ -108,6 +108,11 @@ If it ran after, the user's own phone number we had just put back would be flagg
 | `POST /api/scan` | `{"text": "..."}` -> decision + redacted preview, no model call |
 | `GET /api/events`, `GET /api/stats` | audit data (types and counts only) |
 
+## Chat page and dashboard
+
+- `/chat` is a small chat window served by the proxy. For each message it shows what you typed, the decision (allow, redact, keep local, block), what the cloud AI would see (placeholders highlighted), and the streamed answer. It has one-click examples. An optional field takes a cloud API key, which stays in that browser tab.
+- `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The dashboard and chat have no login: run Anti-Spy on a trusted network, or put it behind your own authentication.
+
 ## Tests
 
 ```bash

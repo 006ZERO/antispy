@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Spy Proxy</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mute:#667085;--line:#e4e7ec;--accent:#0b6e4f;
+--allow:#475467;--redact:#b54708;--local:#175cd3;--block:#b42318;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--ink:#e8eaed;--mute:#98a2b3;--line:#2a303a;--accent:#3ccf91;
+--allow:#98a2b3;--redact:#f79009;--local:#53b1fd;--block:#f97066}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--mute)}
+.live{margin-left:auto;font-size:13px;color:var(--mute)}
+.live i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mute);font-size:13px}
+h2{font-size:15px;margin:0 0 10px}
+textarea{width:100%;min-height:110px;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);
+border-radius:8px;padding:10px;font:13px/1.5 var(--mono)}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.badge{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.stats{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+.ALLOW{color:var(--allow)}.REDACT{color:var(--redact)}.ROUTE_LOCAL{color:var(--local)}.BLOCK{color:var(--block)}
+pre{margin:8px 0 0;white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);
+border-radius:8px;padding:10px;font:13px/1.5 var(--mono)}
+.mute{color:var(--mute);font-size:13px}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:500}
+td.num{font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Anti-Spy Proxy</h1>
+  <span class="sub">Nothing sensitive leaves your network.</span>
+  <a href="/chat" style="margin-left:auto;color:var(--accent)">Open the chat</a>
+  <button class="ghost" id="reset" title="Clear the counters and the list (only works on this machine)">Reset counters</button>
+  <span class="live" style="margin-left:0"><i></i>live, refreshes every 2 s</span>
+</header>
+
+<section class="stats" id="stats"></section>
+
+<section class="card grid-item" style="margin-bottom:20px">
+  <h2>Try it: what would the proxy do with this text?</h2>
+  <textarea id="txt" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="go">Scan</button>
+    <button class="ghost" id="sample">Load sample</button>
+    <span class="mute" style="align-self:center">Preview only. Nothing is sent to any model.</span>
+  </div>
+  <div id="result" style="margin-top:12px"></div>
+</section>
+
+<section class="card">
+  <h2>Recent requests</h2>
+  <p class="mute" style="margin:0 0 8px">Only entity types and counts are stored. Values are never logged.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Route</th><th>Entities found</th><th>Reply</th><th>Detect</th><th>Total</th><th>Status</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="9" class="mute">No requests yet.</td></tr></tbody>
+  </table></div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SAMPLE = "Summarize the contract for Ahmad.\nNational ID: 9861012345, phone 0791234567, email ahmad@example.jo.\nDeploy key: AKIAIOSFODNN7EXAMPLE";
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const badge = a => el('span', 'badge ' + a, a);
+const fmtEnt = m => Object.keys(m || {}).sort().map(k => k + '×' + m[k]).join('  ') || '—';
+
+async function loadStats() {
+  const s = await (await fetch('/api/stats')).json();
+  const items = [
+    [s.requests, 'requests'],
+    [s.entities_protected, 'sensitive items protected'],
+    [s.by_route.local || 0, 'kept on local model'],
+    [s.by_action.BLOCK || 0, 'prompts blocked'],
+    [s.output_threats, 'secrets stopped in replies'],
+    [s.avg_detect_us.toFixed(0) + ' µs', 'avg detection time'],
+  ];
+  const box = $('stats'); box.replaceChildren();
+  for (const [v, l] of items) { const c = el('div', 'card stat'); c.append(el('b', '', v), el('span', '', l)); box.append(c); }
+}
+
+async function loadRows() {
+  const evs = await (await fetch('/api/events')).json();
+  const body = $('rows'); body.replaceChildren();
+  if (!evs.length) { const tr = el('tr'); const td = el('td', 'mute', 'No requests yet.'); td.colSpan = 9; tr.append(td); body.append(tr); return; }
+  for (const e of evs) {
+    const tr = el('tr');
+    const act = el('td'); act.append(badge(e.action));
+    const rep = el('td'); if (e.out_action) { rep.append(badge(e.out_action), el('span', 'mute', ' ' + fmtEnt(e.out_entities))); } else { rep.textContent = '—'; }
+    tr.append(el('td', '', new Date(e.time).toLocaleTimeString()), el('td', '', e.user), act, el('td', '', e.route),
+      el('td', '', fmtEnt(e.entities)), rep, el('td', 'num', e.detect_us + ' µs'), el('td', 'num', e.total_ms + ' ms'), el('td', 'num', e.status));
+    body.append(tr);
+  }
+}
+
+async function scan() {
+  const r = await fetch('/api/scan', { method: 'POST', body: JSON.stringify({ text: $('txt').value }) });
+  const d = await r.json(); const out = $('result'); out.replaceChildren();
+  const head = el('div'); head.append(badge(d.action), el('span', 'mute', '  route: ' + d.route + '   ·   found: ' + fmtEnt(d.counts) + '   ·   ' + d.detect_us + ' µs'));
+  out.append(head);
+  if (d.reasons && d.reasons.length) out.append(el('div', 'mute', 'why: ' + d.reasons.join('; ')));
+  out.append(el('div', 'mute', d.action === 'ROUTE_LOCAL' ? 'Original text goes to the local model. The version below is only a preview of what redaction would look like.'
+    : d.action === 'BLOCK' ? 'Request is refused.' : 'Text the cloud model would receive:'));
+  out.append(el('pre', '', d.redacted));
+}
+
+$('reset').onclick = async () => { const r = await fetch('/api/reset', { method: 'POST' }); if (!r.ok) alert('Reset only works on the machine running Anti-Spy.'); tick(); };
+$('go').onclick = scan;
+$('sample').onclick = () => { $('txt').value = SAMPLE; scan(); };
+const tick = () => Promise.all([loadStats(), loadRows()]).catch(() => {});
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>
