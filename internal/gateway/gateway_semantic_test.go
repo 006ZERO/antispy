@@ -113,7 +113,7 @@ func TestSemanticRepeatedPromptUsesCache(t *testing.T) {
 
 func TestSemanticSkippedWhenPromptAlreadyGoesLocal(t *testing.T) {
 	h, cloud, _, sem := setupSemantic(t, 0, SemanticConfig{})
-	rec := post(h, "Sara Haddad's key is AKIAIOSFODNN7EXAMPLE", false)
+	rec := post(h, "Sara Haddad's db_password = hunter2hunter", false)
 	if rec.Header().Get("X-Antispy-Route") != "local" || sem.calls.Load() != 0 {
 		t.Fatalf("route=%s semantic calls=%d", rec.Header().Get("X-Antispy-Route"), sem.calls.Load())
 	}

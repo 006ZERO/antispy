@@ -1,0 +1,36 @@
+# Company pilot setup
+
+Start with one approved text workflow and synthetic data. Test the workflow with the simulated receiver before changing the cloud URL to a provider. Use a dedicated gateway process for each pilot organization.
+
+1. Copy `config.pilot.example.json` to a local config and select the approved provider and local model. Keep both the gateway and Ollama on loopback. The default pilot config permits text Chat Completions and applies strict checking before cloud forwarding. Its local names tier requires a server that supports JSON-schema response formatting, such as Ollama.
+2. Provision two distinct random secrets through the service manager as `ANTISPY_CLIENT_TOKEN` and `ANTISPY_OPERATOR_TOKEN`. Start the Go binary with the local config. Use the operator secret with HTTP Basic username `operator` for the dashboard and chat UI. In the chat UI, fill in the client token when sending a request.
+3. Terminate HTTPS at an organization-managed reverse proxy and forward to the loopback listener. Use the TLS URL in clients. Preserve `Authorization` and `X-Antispy-Client-Token` for Chat Completions. Disable request body and sensitive header logging, preserve streaming responses, and restrict access to the organization. Keep network and upstream timeouts aligned with the selected model.
+4. Use `X-Antispy-Client-Token` for Anti-Spy access and the provider's usual `Authorization` header for provider credentials. `/healthz` reports basic process health. A live readiness check should also verify the local model and approved provider are reachable.
+5. Start with four concurrent requests and a 256 KiB request size limit. An overloaded gateway returns HTTP 429 with `Retry-After`. The pilot keeps the last 200 metadata events in memory. Tune `audit_recent_limit` for the pilot and leave `audit_file` empty to keep retention bounded. Aggregate counters last for the process lifetime or until reset.
+6. Verify cloud payloads in the synthetic staging environment, inspect aggregate decisions during the pilot, and retain the previous tested binary and config. To roll back, restart with that pair and confirm a clean request and a protected request behave as expected.
+
+## Strict text API
+
+`POST /v1/chat/completions` accepts a model identifier, string-content messages with role `system`, `developer`, `user`, or `assistant`, and the optional fields `stream`, `max_tokens`, `max_completion_tokens`, `temperature`, and `top_p`. Put sensitive content only in message content. The gateway rejects attachments, tools, and unsupported fields before forwarding. Detected documents and text segments exceeding 6,000 UTF-8 bytes stay on the configured local route. If required checks fail, the gateway blocks cloud forwarding. Classifier decisions remain probabilistic.
+
+## Pilot exit
+
+For each pilot, record install time, cases sent to the wrong route, protected values observed in the approved staging receiver, unnecessary restrictions, and response latency. Verify rollback with the operator. Use the most frequent blocker to choose the next integration. Publish only synthetic fixtures and approved aggregate results.
+
+## Client compatibility
+
+| Client path | Verification |
+|---|---|
+| Anti-Spy browser chat | Streaming and final route labels exercised in the offline showcase |
+| curl against `POST /v1/chat/completions` | Streaming and non-streaming tested against captured upstream text |
+| SDK or IDE with an OpenAI-compatible custom base URL | Requires support for the strict text request shape and the separate client access header |
+
+For an authenticated pilot, set `BASE_URL` to the TLS endpoint and load both secrets from your local environment before running a supported API request:
+
+```sh
+curl --fail-with-body "$BASE_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $PROVIDER_API_KEY" \
+  -H "X-Antispy-Client-Token: $ANTISPY_CLIENT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"YOUR_APPROVED_MODEL","messages":[{"role":"user","content":"Suggest a short meeting agenda."}]}'
+```

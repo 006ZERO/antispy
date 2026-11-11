@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -58,6 +59,11 @@ func New(cfg Config, log *audit.Log) *Gateway {
 	}
 	pol.FlagTypes = det.FlagTypes()
 	g := &Gateway{cfg: cfg, det: det, pol: pol, out: outscan.New(det, outPol), log: log, client: &http.Client{}, semErr: policy.Allow}
+	var detectionClient *http.Client
+	if cfg.StrictText {
+		g.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		detectionClient = g.client
+	}
 	if sc := cfg.Semantic; sc != nil && sc.Enabled {
 		base, model := sc.BaseURL, sc.Model
 		if base == "" {
@@ -68,7 +74,7 @@ func New(cfg Config, log *audit.Log) *Gateway {
 		}
 		if base != "" {
 			g.sem = semantic.New(semantic.Config{BaseURL: base, Model: model,
-				Timeout: time.Duration(sc.TimeoutMS) * time.Millisecond, MinLen: sc.MinLen})
+				Timeout: time.Duration(sc.TimeoutMS) * time.Millisecond, MinLen: sc.MinLen, Client: detectionClient, RequireEntities: cfg.StrictText})
 		}
 		if sc.OnError != "" {
 			g.semErr = sc.OnError
@@ -84,7 +90,7 @@ func New(cfg Config, log *audit.Log) *Gateway {
 		}
 		if base != "" {
 			g.cls = docclass.New(docclass.Config{BaseURL: base, Model: model,
-				Timeout: time.Duration(cc.TimeoutMS) * time.Millisecond, MinLen: cc.MinLen})
+				Timeout: time.Duration(cc.TimeoutMS) * time.Millisecond, MinLen: cc.MinLen, Client: detectionClient})
 		}
 		g.clsErr = policy.Allow
 		if cc.OnError != "" {
@@ -179,7 +185,7 @@ func (g *Gateway) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(web.Index)
 	})
-	return mux
+	return g.guard(mux)
 }
 
 // mapTexts applies fn to every text segment of a chat request body.
@@ -224,8 +230,13 @@ func blockMsg(typ string) string {
 
 func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.requestLimit(8<<20)))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) && (g.cfg.StrictText || g.cfg.MaxRequestBytes > 0) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request exceeds the configured size limit.")
+			return
+		}
 		writeErr(w, 400, "invalid_request", "cannot read request body")
 		return
 	}
@@ -234,15 +245,36 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid_request", "body is not valid JSON")
 		return
 	}
+	oversized := false
+	if g.cfg.StrictText {
+		var valid bool
+		oversized, valid = strictTextRequest(req)
+		if !valid {
+			w.Header().Set("X-Antispy-Action", string(policy.Block))
+			w.Header().Set("X-Antispy-Route", "none")
+			writeErr(w, 400, "unsupported_request", "Strict text mode accepts text-only chat messages and supported generation options.")
+			return
+		}
+	}
 	stream, _ := req["stream"].(bool)
 	user := r.Header.Get("X-Antispy-User")
-	if user == "" {
+	if user == "" || g.cfg.StrictText || g.cfg.ClientToken != "" {
 		user = "anonymous"
 	}
 
 	// 1. detect with the fast rules (read-only pass), then decide
 	counts, total := g.countFast(req)
 	dec := g.pol.Decide(counts)
+	if g.cfg.StrictText && (dec.Action == policy.Allow || dec.Action == policy.Redact) {
+		switch {
+		case oversized:
+			dec.Action = policy.RouteLocal
+			dec.Reasons = append(dec.Reasons, "text exceeds the model inspection limit")
+		case g.cls == nil || g.sem == nil:
+			dec.Action = policy.Block
+			dec.Reasons = append(dec.Reasons, "required local detection tier unavailable")
+		}
+	}
 	detectUS := time.Since(t0).Microseconds()
 
 	// 1a. document classifier (code, financial, legal, HR) on the LOCAL model
@@ -255,7 +287,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		clsMS = time.Since(ts).Milliseconds()
 		if err != nil {
 			clsNote = "document classifier skipped (" + shortErr(err) + ")"
-			if g.clsErr == policy.RouteLocal || g.clsErr == policy.Block {
+			if g.cfg.StrictText {
+				dec.Action = policy.Block
+			} else if g.clsErr == policy.RouteLocal || g.clsErr == policy.Block {
 				dec.Action = g.clsErr
 				clsNote += " -> " + string(g.clsErr)
 			}
@@ -284,7 +318,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		semMS = time.Since(ts).Milliseconds()
 		if err != nil {
 			note = "semantic tier skipped (" + shortErr(err) + ")"
-			if g.semErr == policy.RouteLocal || g.semErr == policy.Block {
+			if g.cfg.StrictText {
+				dec.Action = policy.Block
+			} else if g.semErr == policy.RouteLocal || g.semErr == policy.Block {
 				dec.Action = g.semErr // fail closed, as configured
 				note += " -> " + string(g.semErr)
 			}
@@ -306,6 +342,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	if action == policy.RouteLocal {
 		if g.cfg.LocalBaseURL == "" {
 			action = g.cfg.LocalUnavailable
+			if g.cfg.StrictText {
+				action = policy.Block
+			}
 			reasons = append(reasons, "no local model configured -> "+string(action))
 			// A document-level finding (source code, a contract) has no span to
 			// redact, so REDACT would send it to the cloud untouched. Block.
@@ -326,6 +365,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Antispy-Action", string(action))
 	h.Set("X-Antispy-Entities", entitySummary(counts))
+	if g.cfg.StrictText {
+		h.Set("Server-Timing", fmt.Sprintf("inspection;dur=%.3f", time.Since(t0).Seconds()*1000))
+	}
 
 	// 3a. block
 	if action == policy.Block {
@@ -333,8 +375,20 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		h.Set("X-Antispy-Route", "none")
 		ev.TotalMillis = time.Since(t0).Milliseconds()
 		g.log.Add(ev)
-		writeErr(w, 400, "antispy_blocked",
-			"Request blocked by Anti-Spy policy: it contains "+entitySummary(counts)+". Remove the sensitive data and retry.")
+		message := "Request blocked by Anti-Spy policy: it contains " + entitySummary(counts) + ". Remove the sensitive data and retry."
+		if total == 0 && g.cfg.StrictText {
+			message = "Request blocked because Anti-Spy could not complete the required local checks."
+		}
+		if r.Header.Get("X-Antispy-Retry-Draft") == "1" && counts[detect.TypeAPIKey] > 0 && counts[detect.TypePrivateKey] == 0 {
+			if draft := g.apiKeyRetryDraft(req); draft != "" {
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, 400, map[string]any{"error": map[string]string{
+					"message": message, "type": "antispy_blocked", "code": "antispy_blocked", "retry_draft": draft,
+				}})
+				return
+			}
+		}
+		writeErr(w, 400, "antispy_blocked", message)
 		return
 	}
 
@@ -383,6 +437,12 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if g.cfg.StrictText && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		ev.Status, ev.TotalMillis = 502, time.Since(t0).Milliseconds()
+		g.log.Add(ev)
+		writeErr(w, 502, "upstream_error", "Upstream redirects are disabled in strict text mode.")
+		return
+	}
 	ev.Status = resp.StatusCode
 
 	// 5. reply: output-scan FIRST, restore placeholders SECOND.
@@ -686,32 +746,39 @@ func (g *Gateway) scan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, g.requestLimit(1<<20))).Decode(&in); err != nil {
 		writeErr(w, 400, "invalid_request", "expected {\"text\": \"...\"}")
 		return
 	}
 	t0 := time.Now()
 	fs := g.det.Scan(in.Text)
 	detectUS := time.Since(t0).Microseconds()
-	var semMS int64
-	semNote := ""
-	if g.sem != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), g.sem.Timeout())
-		ts := time.Now()
-		sf, err := g.findings(ctx, in.Text, true)
-		cancel()
-		semMS = time.Since(ts).Milliseconds()
-		if err != nil {
-			semNote = "semantic tier skipped (" + shortErr(err) + ")"
-		} else {
-			fs = sf
-		}
-	}
 	counts := map[string]int{}
 	for _, f := range fs {
 		counts[f.Type]++
 	}
 	dec := g.pol.Decide(counts)
+	var semMS int64
+	semNote := ""
+	semApplied := false
+	if g.sem != nil && dec.Action != policy.Block {
+		ctx, cancel := context.WithTimeout(r.Context(), g.sem.Timeout())
+		ts := time.Now()
+		sf, err := g.sem.Find(ctx, in.Text)
+		cancel()
+		semMS = time.Since(ts).Milliseconds()
+		if err != nil {
+			semNote = "semantic tier skipped (" + shortErr(err) + ")"
+		} else {
+			fs = detect.Merge(fs, sf)
+			clear(counts)
+			for _, f := range fs {
+				counts[f.Type]++
+			}
+			dec = g.pol.Decide(counts)
+			semApplied = true
+		}
+	}
 	if g.cls != nil && (dec.Action == policy.Allow || dec.Action == policy.Redact) {
 		ctx, cancel := context.WithTimeout(r.Context(), g.cls.Timeout())
 		ts := time.Now()
@@ -741,7 +808,7 @@ func (g *Gateway) scan(w http.ResponseWriter, r *http.Request) {
 		"redacted":    vault.New().Redact(in.Text, fs),
 		"detect_us":   detectUS,
 		"semantic_ms": semMS,
-		"semantic":    g.sem != nil && semNote == "",
+		"semantic":    semApplied && semNote == "",
 		"note":        semNote,
 	})
 }
@@ -770,6 +837,37 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, typ, msg string) {
 	writeJSON(w, code, map[string]any{"error": map[string]any{"message": msg, "type": typ, "code": typ}})
+}
+
+// apiKeyRetryDraft serves the single-message chat editor. Its vault is discarded
+// immediately so the next request cannot restore the original API key.
+func (g *Gateway) apiKeyRetryDraft(req map[string]any) string {
+	messages, _ := req["messages"].([]any)
+	if len(messages) != 1 {
+		return ""
+	}
+	message, _ := messages[0].(map[string]any)
+	text, ok := message["content"].(string)
+	if !ok || message["role"] != "user" {
+		return ""
+	}
+	findings := g.det.Scan(text)
+	keys := findings[:0]
+	for _, finding := range findings {
+		if finding.Type == detect.TypeAPIKey && !finding.Flag {
+			keys = append(keys, finding)
+		}
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	draft := vault.New().Redact(text, keys)
+	for _, finding := range g.det.Scan(draft) {
+		if finding.Type == detect.TypeAPIKey || finding.Type == detect.TypePrivateKey {
+			return ""
+		}
+	}
+	return draft
 }
 
 // countDocs asks the document classifier about every text and returns the

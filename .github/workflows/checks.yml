@@ -1,0 +1,42 @@
+name: Anti-Spy checks
+on:
+  push:
+    tags: ['v*']
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -race ./...
+      - run: scripts/e2e.sh --offline
+
+  release-build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: scripts/package.sh "$GITHUB_REF_NAME" bin/release
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antispy-linux-${{ matrix.arch }}
+          path: bin/release

@@ -120,7 +120,7 @@ async function scan() {
   out.append(el('pre', '', d.redacted));
 }
 
-$('reset').onclick = async () => { const r = await fetch('/api/reset', { method: 'POST' }); if (!r.ok) alert('Reset only works on the machine running Anti-Spy.'); tick(); };
+$('reset').onclick = async () => { const r = await fetch('/api/reset', { method: 'POST', headers: {'X-Antispy-Operator-Action': 'reset'} }); if (!r.ok) alert('Reset only works on the machine running Anti-Spy.'); tick(); };
 $('go').onclick = scan;
 $('sample').onclick = () => { $('txt').value = SAMPLE; scan(); };
 const tick = () => Promise.all([loadStats(), loadRows()]).catch(() => {});

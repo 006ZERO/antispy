@@ -1,0 +1,6 @@
+{"id":"JO-01","bucket":"jordanian_ids","language":"ar","prompt":"اتصل على ٠٧٩١٢٣٤٥٦٧ بخصوص الرقم الوطني ٩٨٦١٠١٢٣٤٥.","action":"REDACT","protected":["٠٧٩١٢٣٤٥٦٧","٩٨٦١٠١٢٣٤٥"]}
+{"id":"JO-02","bucket":"jordanian_ids","language":"mixed","prompt":"الرقم الوطني 9٨٦١0١٢٣٤٥ for the mock record","action":"REDACT","protected":["9٨٦١0١٢٣٤٥"]}
+{"id":"EN-01","bucket":"english_pii","language":"en","prompt":"Draft an update for example@example.jo about the practice invoice.","action":"REDACT","protected":["example@example.jo"]}
+{"id":"DOC-01","bucket":"documents","language":"en","prompt":"INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Employee B earns JOD 1,900. Summarize in one sentence.","action":"ROUTE_LOCAL","protected":["JOD 1,450","JOD 1,900"]}
+{"id":"DOC-02","bucket":"documents","language":"en","prompt":"-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----","action":"BLOCK","protected":["MIIabc"]}
+{"id":"CLEAN-01","bucket":"ordinary","language":"en","prompt":"Give me two tips for making team meetings shorter.","action":"ALLOW","protected":[]}

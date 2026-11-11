@@ -17,7 +17,13 @@ type Config struct {
 	// LocalMaxTokens caps how long answers from the LOCAL model may be (0 = no cap).
 	// Meant for demos: a 7B model happily writes 1,000+ tokens, which is 20+ seconds.
 	// A request that asks for fewer tokens keeps its own limit. Answers can be cut short.
-	LocalMaxTokens int `json:"local_max_tokens,omitempty"`
+	LocalMaxTokens   int    `json:"local_max_tokens,omitempty"`
+	StrictText       bool   `json:"strict_text,omitempty"`
+	MaxRequestBytes  int64  `json:"max_request_bytes,omitempty"`
+	MaxInFlight      int    `json:"max_in_flight,omitempty"`
+	AuditRecentLimit int    `json:"audit_recent_limit,omitempty"`
+	ClientToken      string `json:"-"`
+	OperatorToken    string `json:"-"`
 	// LocalUnavailable is what happens when policy says ROUTE_LOCAL but no
 	// local server is configured: REDACT (default) or BLOCK.
 	LocalUnavailable policy.Action   `json:"local_unavailable"`
@@ -103,6 +109,18 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if v := os.Getenv("ANTISPY_AUDIT_FILE"); v != "" {
 		cfg.AuditFile = v
+	}
+	cfg.ClientToken = os.Getenv("ANTISPY_CLIENT_TOKEN")
+	cfg.OperatorToken = os.Getenv("ANTISPY_OPERATOR_TOKEN")
+	if (cfg.ClientToken == "") != (cfg.OperatorToken == "") ||
+		(cfg.ClientToken != "" && cfg.ClientToken == cfg.OperatorToken) {
+		return cfg, fmt.Errorf("set both ANTISPY_CLIENT_TOKEN and ANTISPY_OPERATOR_TOKEN to distinct values")
+	}
+	if cfg.MaxRequestBytes < 0 || cfg.MaxRequestBytes > 8<<20 || cfg.MaxInFlight < 0 {
+		return cfg, fmt.Errorf("max_request_bytes must be between 0 and 8 MiB, and max_in_flight must be nonnegative")
+	}
+	if cfg.AuditRecentLimit < 0 || cfg.AuditRecentLimit > 10000 {
+		return cfg, fmt.Errorf("audit_recent_limit must be between 0 and 10000")
 	}
 	if v := os.Getenv("ANTISPY_SEMANTIC"); v == "1" || v == "true" {
 		if cfg.Semantic == nil {

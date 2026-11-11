@@ -17,6 +17,18 @@ One static Go binary. Standard library only: no Python, no third-party dependenc
  5 forward    cloud API (redacted)  or  Ollama / Qwen (original)
 ```
 
+## Five-minute offline showcase
+
+With Go 1.24.7 or newer and curl installed, run:
+
+```sh
+scripts/showcase.sh --offline
+```
+
+Open [Anti-Spy Chat](http://127.0.0.1:8080/chat) and [Simulated cloud](http://127.0.0.1:9001/) side by side. Use the three numbered presets for Arabic-Indic identifiers, payroll, and a synthetic private key. The receiver shows the actual chat text sent upstream and keeps the last 10 messages in memory. The offline launcher uses simulated local model responses and binds the demo processes to loopback. Stop the launcher with Ctrl+C.
+
+For real local answers, start Ollama on loopback with `qwen2.5:7b` installed, then run `scripts/showcase.sh`. The simulated cloud still captures the requests locally. See the [competition runbook](docs/PITCH.md), [evaluation](evaluation/README.md), and [company pilot setup](docs/PILOT.md).
+
 ## Run it
 
 ```bash
@@ -75,7 +87,7 @@ Three layers, cheapest first:
 
 1. **Company rules** (instant, `custom_rules` in the config). Terms match whole words, case-insensitively; patterns are regexes. A rule is either per-match (`PROJECT_NAME`, replaced by `[PROJECT_NAME_1]` and restored in the reply) or `"flag": true` (one hit marks the whole prompt local). Built-in markers: "internal use only", "strictly confidential", "under NDA", and Arabic equivalents. Topic words such as "trade secret" or "non-disclosure agreement" are deliberately not markers, so a question about NDAs is not flagged. The bare word "confidential" is deliberately not a marker.
 2. **Code awareness** (instant, on by default). Fenced blocks of 3+ lines, or 5+ consecutive code-looking lines (`min_lines`). One inline snippet in a question is not flagged. This is a heuristic: minified or unusual code can slip past it, and the classifier below is the backstop.
-3. **Document classifier** (local model, off by default, `ANTISPY_CLASSIFIER=1`). Asks the local model whether the prompt *contains* a real financial, legal, HR or source document. Questions *about* these topics are meant to stay NONE. The model answers with one label from a closed set; anything else counts as NONE, it can only add a flag, and a timeout follows `on_error`.
+3. **Document classifier** (local model, off by default, `ANTISPY_CLASSIFIER=1`). Asks the local model whether the prompt *contains* a real financial, legal, HR or source document. Questions *about* these topics are meant to stay NONE. The model answers with one label from a closed set; explicit NONE adds no flag, and invalid labels or timeouts follow `on_error`.
 
 Measure the classifier on your own model before you trust it:
 
@@ -90,7 +102,7 @@ It reports how many documents stayed local (the leak risk is the rest) and how m
 Two sections in the JSON config (see `config.example.json`).
 
 **Prompt policy (`policy`)**: the strictest action among all findings wins.
-Defaults: private keys are **blocked**; API keys, passwords, IBANs and cards go to the **local model**; IDs, passports, phones and emails are **redacted**; 5+ entities in one prompt go **local**.
+By default, Anti-Spy blocks API keys and private keys pasted into prompts before contacting a model. Passwords, IBANs and cards go to the local model. IDs, passports, phones and emails are redacted. Five or more findings can route a request locally.
 
 **Reply policy (`output`)**: decided per finding. `REDACT` swaps the span for `[REDACTED_<TYPE>]`; `BLOCK` withholds the whole reply (`finish_reason: "content_filter"`); `ALLOW` leaves it. Defaults: private keys block; API keys, passwords, cards and IBANs are redacted; everything else is allowed, since replies legitimately contain emails and phone numbers. Set `"output": {"enabled": false}` to turn it off.
 
@@ -110,15 +122,19 @@ If it ran after, the user's own phone number we had just put back would be flagg
 
 ## Chat page and dashboard
 
-- `/chat` is a small chat window served by the proxy. For each message it shows what you typed, the decision (allow, redact, keep local, block), what the cloud AI would see (placeholders highlighted), and the streamed answer. It has one-click examples. An optional field takes a cloud API key, which stays in that browser tab.
-- `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The dashboard and chat have no login: run Anti-Spy on a trusted network, or put it behind your own authentication.
+- `/chat` is a small chat window served by the proxy. For each message it shows what you typed, the gateway decision (allow, redact, keep local, block), and the streamed answer. Expand Scan preview for a tentative scan with highlighted placeholders. It has one-click examples. An optional field takes a cloud API key, which stays in that browser tab.
+- `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The default config is for trusted networks. See the [pilot setup](docs/PILOT.md) for separate client and operator access.
 
 ## Tests
 
 ```bash
 go test -race ./...
+scripts/e2e.sh --offline    # deterministic route and payload checks; curl and jq
+scripts/e2e.sh              # also checks the real local model, with Ollama running
 ```
 Covers detectors (positives, false-positive guards, evasion by Arabic digits / zero-width characters), policy, the normalizer, the vault (every split point of a streamed placeholder), the output scanner (identical results at every chunk size from 1 byte up, multibyte-safe, blocks before any key material is emitted), and the full gateway: nothing sensitive reaches the cloud, secrets stay local, blocked requests call no model, model-leaked secrets never reach the user in either mode, and the audit log contains no values.
+
+Use `scripts/package.sh VERSION` to build the gateway binary and SHA-256 checksum. The CI workflow runs checks and builds Linux amd64 and arm64 artifacts for version tags.
 
 ## Known limits (be upfront about these on demo day)
 
@@ -128,7 +144,7 @@ Covers detectors (positives, false-positive guards, evasion by Arabic digits / z
 - **Reply scanning applies to cloud replies only.** A local model may legitimately echo the user's own pasted secret, and it never left the network.
 - **Jordanian ID detection is heuristic** (keyword context or a 9-prefix). Tune it against real samples before production use.
 - Only `POST /v1/chat/completions` with text content is inspected. Other endpoints (embeddings, images, tool-call arguments) are not proxied.
-- No per-user authentication. Run it on an internal network only; the dashboard is unauthenticated.
+- The optional pilot credentials provide shared client and operator access. Individual user identities require your organization’s access layer.
 - Audit storage is an in-memory ring (last 500) plus an append-only JSONL file; there is no SQLite because the build environment had no module access.
 - Redaction can reduce answer quality when the model needed the real value. That is what `ROUTE_LOCAL` is for.
 

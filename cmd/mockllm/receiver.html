@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the cloud received · Anti-Spy</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; background: #15181e; color: #f6f4ee; }
+  body { margin: 0 auto; max-width: 50rem; padding: clamp(1rem, 5vw, 3rem); }
+  header { border-bottom: 1px solid #414755; padding-bottom: 1.2rem; }
+  .label { color: #ffa064; font-weight: 700; }
+  h1 { margin: .25rem 0; font-size: clamp(1.75rem, 6vw, 3rem); line-height: 1.1; }
+  p { color: #c4c9d3; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+  #count { color: #a6bdff; font-weight: 700; }
+  button { background: #242a34; color: inherit; border: 1px solid #6e7c99; border-radius: .4rem; padding: .5rem .8rem; font: inherit; cursor: pointer; }
+  article { background: #1e232d; border: 1px solid #414755; border-radius: .55rem; padding: 1rem; margin-top: .65rem; }
+  h2 { color: #a6bdff; font-size: .95rem; margin: 0 0 .35rem; }
+  pre { font: 1rem/1.55 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+</style>
+<header>
+  <div class="label">Simulated cloud</div>
+  <h1>What the cloud received</h1>
+  <p>Actual chat messages received by this demo server. Use synthetic data.</p>
+</header>
+<div class="toolbar">
+  <p id="count" role="status">Connecting…</p>
+  <button id="reset" type="button">Reset receiver</button>
+</div>
+<p id="empty" hidden>Waiting for a request from Anti-Spy.</p>
+<section id="messages" aria-label="Last 10 received messages"></section>
+<script>
+  const count = document.getElementById('count');
+  const messages = document.getElementById('messages');
+  const empty = document.getElementById('empty');
+  const reset = document.getElementById('reset');
+  let busy = false;
+  let resetPending = false;
+  let lastSnapshot = "";
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    const clear = resetPending;
+    resetPending = false;
+    try {
+      if (clear) {
+        const result = await fetch('/api/reset', {method: 'POST', headers: {'X-Antispy-Demo': 'reset'}});
+        if (!result.ok) throw new Error('reset failed');
+      }
+      const reply = await fetch('/api/received', {cache: 'no-store'});
+      if (!reply.ok) throw new Error('receiver unavailable');
+      const state = await reply.json();
+      const label = state.requests + (state.requests === 1 ? ' request received' : ' requests received');
+      if (count.textContent !== label) count.textContent = label;
+      const snapshot = JSON.stringify(state);
+      if (snapshot === lastSnapshot) return;
+      lastSnapshot = snapshot;
+      empty.hidden = state.messages.length > 0;
+      messages.replaceChildren(...state.messages.reverse().map(message => {
+        const card = document.createElement('article');
+        const heading = document.createElement('h2');
+        heading.textContent = 'Request ' + message.request + ' · ' + message.role;
+        const text = document.createElement('pre');
+        text.dir = 'auto';
+        text.textContent = message.text;
+        card.append(heading, text);
+        return card;
+      }));
+    } catch {
+      count.textContent = 'Receiver unavailable';
+    } finally {
+      busy = false;
+      if (resetPending) refresh();
+    }
+  }
+  reset.onclick = () => { resetPending = true; refresh(); };
+  refresh();
+  setInterval(refresh, 800);
+</script>
+</html>

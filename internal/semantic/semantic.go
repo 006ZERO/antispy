@@ -35,13 +35,14 @@ import (
 const priority = 20
 
 type Config struct {
-	BaseURL   string        // OpenAI-compatible server, e.g. http://localhost:11434/v1
-	Model     string        // e.g. qwen2.5:7b
-	Timeout   time.Duration // budget the CALLER should put on its context (default 4s)
-	MinLen    int           // texts shorter than this are skipped (default 12 bytes)
-	MaxBytes  int           // only this much of a text is shown to the model (default 6000)
-	CacheSize int           // distinct texts remembered (default 500)
-	Client    *http.Client
+	BaseURL         string        // OpenAI-compatible server, e.g. http://localhost:11434/v1
+	Model           string        // e.g. qwen2.5:7b
+	Timeout         time.Duration // budget the CALLER should put on its context (default 4s)
+	MinLen          int           // texts shorter than this are skipped (default 12 bytes)
+	MaxBytes        int           // only this much of a text is shown to the model (default 6000)
+	CacheSize       int           // distinct texts remembered (default 500)
+	Client          *http.Client
+	RequireEntities bool // require an explicit entities array in the model reply
 }
 
 type entity struct {
@@ -143,13 +144,44 @@ Text: اكتب رسالة إلى ياسمين الحلبي
 Text: Explain Steve Jobs's approach to design at Apple.
 {"entities":[]}`
 
+const entitiesResponseFormat = `{
+	"type": "json_schema",
+	"json_schema": {
+		"name": "antispy_entities",
+		"strict": true,
+		"schema": {
+			"type": "object",
+			"properties": {
+				"entities": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"text": {"type": "string"},
+							"type": {"type": "string", "enum": ["PERSON", "ORG"]}
+						},
+						"required": ["text", "type"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["entities"],
+			"additionalProperties": false
+		}
+	}
+}`
+
 func (t *Tier) ask(ctx context.Context, text string) ([]entity, error) {
+	responseFormat := json.RawMessage(`{"type":"json_object"}`)
+	if t.cfg.RequireEntities {
+		responseFormat = json.RawMessage(entitiesResponseFormat)
+	}
 	body, _ := json.Marshal(map[string]any{
 		"model":           t.cfg.Model,
 		"temperature":     0,
 		"stream":          false,
 		"max_tokens":      400,
-		"response_format": map[string]string{"type": "json_object"},
+		"response_format": responseFormat,
 		"messages": []any{
 			map[string]string{"role": "system", "content": systemPrompt},
 			map[string]string{"role": "user", "content": "TEXT:\n<<<\n" + text + "\n>>>"},
@@ -183,7 +215,11 @@ func (t *Tier) ask(ctx context.Context, text string) ([]entity, error) {
 	if err := json.Unmarshal(raw, &r); err != nil || len(r.Choices) == 0 {
 		return nil, fmt.Errorf("unreadable model reply")
 	}
-	return parse(r.Choices[0].Message.Content)
+	entities, err := parse(r.Choices[0].Message.Content)
+	if err == nil && t.cfg.RequireEntities && entities == nil {
+		return nil, fmt.Errorf("model reply is missing the entities array")
+	}
+	return entities, err
 }
 
 // parse tolerates code fences and chatter around the JSON object.

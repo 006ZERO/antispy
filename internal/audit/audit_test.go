@@ -22,3 +22,17 @@ func TestResetClearsCountersAndList(t *testing.T) {
 		t.Fatal("log unusable after reset")
 	}
 }
+
+func TestConfiguredRecentLimit(t *testing.T) {
+	l, _ := NewWithLimit("", 2)
+	for _, action := range []string{"ALLOW", "REDACT", "BLOCK"} {
+		l.Add(Event{Action: action})
+	}
+	recent := l.Recent(10)
+	if len(recent) != 2 || recent[0].Action != "BLOCK" || recent[1].Action != "REDACT" {
+		t.Fatalf("unexpected retained events: %+v", recent)
+	}
+	if l.Stats().Requests != 3 {
+		t.Fatal("aggregate counts should include evicted events")
+	}
+}

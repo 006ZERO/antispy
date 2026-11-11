@@ -1,3 +1,5 @@
 bin/
 *.log
 audit.jsonl
+
+/output/

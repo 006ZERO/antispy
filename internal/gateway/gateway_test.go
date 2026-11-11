@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -136,17 +137,104 @@ func TestRedactAndRestore(t *testing.T) {
 
 func TestSecretRoutesLocalWithOriginalText(t *testing.T) {
 	h, cloud, local := setup(t)
-	in := "debug this: aws key AKIAIOSFODNN7EXAMPLE fails"
+	in := "debug this: db_password = hunter2hunter"
 	rec := post(h, in, false)
 	if _, n := cloud.seen(); n != 0 {
 		t.Fatal("CLOUD WAS CALLED WITH A SECRET")
 	}
 	sent, _ := local.seen()
-	if !strings.Contains(sent, "AKIAIOSFODNN7EXAMPLE") || !strings.Contains(sent, "qwen-test") {
+	if !strings.Contains(sent, "hunter2hunter") || !strings.Contains(sent, "qwen-test") {
 		t.Fatalf("local should get original text and local model name: %s", sent)
 	}
 	if rec.Header().Get("X-Antispy-Route") != "local" || reply(t, rec) != "local: "+in {
 		t.Fatalf("bad local reply: %v %s", rec.Header(), rec.Body)
+	}
+}
+
+func TestAPIKeyIsBlockedBeforeAnyModel(t *testing.T) {
+	cloud, local := newMock("cloud"), newMock("local")
+	t.Cleanup(cloud.Close)
+	t.Cleanup(local.Close)
+	cfg := DefaultConfig()
+	cfg.CloudBaseURL, cfg.LocalBaseURL = cloud.URL+"/v1", local.URL+"/v1"
+	cfg.Semantic = &SemanticConfig{Enabled: true, MinLen: 1}
+	cfg.Classifier = &SemanticConfig{Enabled: true, MinLen: 1}
+	log, _ := audit.New("")
+	handler := New(cfg, log).Handler()
+	const fixture = "AKIAIOSFODNN7EXAMPLE"
+	prompt := "This is my API key: " + fixture
+
+	for _, stream := range []bool{false, true} {
+		reply := post(handler, prompt, stream)
+		if reply.Code != 400 || reply.Header().Get("X-Antispy-Action") != "BLOCK" ||
+			reply.Header().Get("X-Antispy-Route") != "none" || reply.Header().Get("X-Antispy-Entities") != "API_KEY=1" {
+			t.Fatalf("stream=%v: got HTTP %d, headers %v", stream, reply.Code, reply.Header())
+		}
+		if strings.Contains(reply.Body.String(), fixture) {
+			t.Fatal("block response echoed the key")
+		}
+	}
+
+	body, _ := json.Marshal(map[string]string{"text": prompt})
+	preview := httptest.NewRecorder()
+	handler.ServeHTTP(preview, httptest.NewRequest("POST", "/api/scan", strings.NewReader(string(body))))
+	var result struct {
+		Action   string
+		Route    string
+		Semantic bool
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &result); err != nil ||
+		preview.Code != 200 || result.Action != "BLOCK" || result.Route != "none" || result.Semantic {
+		t.Fatalf("unexpected preview: status %d, result %+v, error %v", preview.Code, result, err)
+	}
+	if strings.Contains(preview.Body.String(), fixture) {
+		t.Fatal("scan preview echoed the key")
+	}
+	if _, n := cloud.seen(); n != 0 {
+		t.Fatal("cloud model was called")
+	}
+	if _, n := local.seen(); n != 0 {
+		t.Fatal("local model was called, including detection")
+	}
+}
+
+func TestAPIKeyRetryDraftRequiresSeparateSend(t *testing.T) {
+	handler, cloud, local := setup(t)
+	const fixture = "AKIAIOSFODNN7EXAMPLE"
+	prompt := "Troubleshoot HTTP 401 with api_key=" + fixture + "."
+	payload, _ := json.Marshal(map[string]any{
+		"model": "demo", "messages": []map[string]string{{"role": "user", "content": prompt}},
+	})
+	request := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewReader(payload))
+	request.Header.Set("X-Antispy-Retry-Draft", "1")
+	blocked := httptest.NewRecorder()
+	handler.ServeHTTP(blocked, request)
+	var result struct {
+		Error struct {
+			RetryDraft string `json:"retry_draft"`
+		} `json:"error"`
+	}
+	want := "Troubleshoot HTTP 401 with api_key=[API_KEY_1]."
+	if err := json.Unmarshal(blocked.Body.Bytes(), &result); err != nil ||
+		blocked.Code != 400 || result.Error.RetryDraft != want {
+		t.Fatalf("unexpected block response: HTTP %d, draft %q, error %v", blocked.Code, result.Error.RetryDraft, err)
+	}
+	if strings.Contains(blocked.Body.String(), fixture) {
+		t.Fatal("block response echoed the key")
+	}
+	if _, calls := cloud.seen(); calls != 0 {
+		t.Fatal("preparing the draft called the cloud")
+	}
+	if _, calls := local.seen(); calls != 0 {
+		t.Fatal("preparing the draft called the local model")
+	}
+
+	resubmitted := post(handler, result.Error.RetryDraft, false)
+	if resubmitted.Code != 200 || reply(t, resubmitted) != "cloud: "+want {
+		t.Fatalf("retry did not send only the draft: HTTP %d, response %s", resubmitted.Code, resubmitted.Body)
+	}
+	if sent, calls := cloud.seen(); calls != 1 || strings.Contains(sent, fixture) || !strings.Contains(sent, "[API_KEY_1]") {
+		t.Fatalf("unexpected retry payload or request count: %d", calls)
 	}
 }
 
@@ -204,9 +292,9 @@ func TestLocalUnavailableFallsBackToRedact(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.CloudBaseURL, cfg.LocalBaseURL = cloud.URL+"/v1", ""
 	lg, _ := audit.New("")
-	rec := post(New(cfg, lg).Handler(), "key AKIAIOSFODNN7EXAMPLE here", false)
+	rec := post(New(cfg, lg).Handler(), "db_password = hunter2hunter", false)
 	sent, _ := cloud.seen()
-	if strings.Contains(sent, "AKIAIOSFODNN7EXAMPLE") || rec.Header().Get("X-Antispy-Action") != "REDACT" {
+	if strings.Contains(sent, "hunter2hunter") || rec.Header().Get("X-Antispy-Action") != "REDACT" {
 		t.Fatalf("secret leaked or wrong action: %s %v", sent, rec.Header())
 	}
 }
@@ -356,7 +444,7 @@ func TestOutputScanRunsBeforeRestore(t *testing.T) {
 
 func TestLocalReplyIsNotOutputScanned(t *testing.T) {
 	h, _, _ := setup(t)
-	in := "debug AKIAIOSFODNN7EXAMPLE"
+	in := "debug db_password = hunter2hunter"
 	if got := reply(t, post(h, in, false)); got != "local: "+in {
 		t.Fatalf("local echo of the user's own secret must be left alone: %q", got)
 	}

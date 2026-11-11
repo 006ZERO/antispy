@@ -4,6 +4,7 @@ package main
 import (
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -19,7 +20,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	lg, err := audit.New(cfg.AuditFile)
+	lg, err := audit.NewWithLimit(cfg.AuditFile, cfg.AuditRecentLimit)
 	if err != nil {
 		log.Printf("audit file disabled (%v) - keeping the log in memory only", err)
 	}
@@ -30,6 +31,10 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("Anti-Spy listening on %s  cloud=%s  local=%s (%s)", cfg.Listen, cfg.CloudBaseURL, cfg.LocalBaseURL, cfg.LocalModel)
-	log.Printf("point your tools at http://<this-host>%s/v1   dashboard: http://<this-host>%s/", cfg.Listen, cfg.Listen)
+	address := cfg.Listen
+	if host, port, err := net.SplitHostPort(address); err == nil && host == "" {
+		address = net.JoinHostPort("<this-host>", port)
+	}
+	log.Printf("API: http://%s/v1   dashboard: http://%s/", address, address)
 	log.Fatal(srv.ListenAndServe())
 }

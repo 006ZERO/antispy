@@ -202,7 +202,7 @@ func (t *Tier) ask(ctx context.Context, text string) (string, error) {
 	return parse(r.Choices[0].Message.Content)
 }
 
-// parse tolerates fences and chatter around the JSON; unknown labels become NONE.
+// parse tolerates fences and chatter around the JSON; only recognized labels and explicit NONE are accepted.
 func parse(content string) (string, error) {
 	s := strings.TrimSpace(content)
 	i, j := strings.IndexByte(s, '{'), strings.LastIndexByte(s, '}')
@@ -216,10 +216,10 @@ func parse(content string) (string, error) {
 		return "", fmt.Errorf("model reply is not valid JSON")
 	}
 	c := strings.ToUpper(strings.TrimSpace(out.Class))
-	if _, ok := labels[c]; ok {
+	if _, ok := labels[c]; ok || c == None {
 		return c, nil
 	}
-	return None, nil
+	return "", fmt.Errorf("missing or unrecognized document classification")
 }
 
 func clip(s string, n int) string {

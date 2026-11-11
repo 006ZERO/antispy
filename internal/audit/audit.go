@@ -47,6 +47,7 @@ const ringSize = 500
 type Log struct {
 	mu        sync.Mutex
 	ring      []Event
+	limit     int
 	file      *os.File
 	stats     Stats
 	detectSum int64
@@ -54,7 +55,15 @@ type Log struct {
 
 // New opens the optional JSONL file ("" keeps everything in memory only).
 func New(path string) (*Log, error) {
-	l := &Log{stats: Stats{ByAction: map[string]int{}, ByRoute: map[string]int{}, ByEntity: map[string]int{}}}
+	return NewWithLimit(path, 0)
+}
+
+// NewWithLimit sets the maximum number of recent in-memory events.
+func NewWithLimit(path string, limit int) (*Log, error) {
+	if limit <= 0 {
+		limit = ringSize
+	}
+	l := &Log{limit: limit, stats: Stats{ByAction: map[string]int{}, ByRoute: map[string]int{}, ByEntity: map[string]int{}}}
 	if path != "" {
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -71,9 +80,9 @@ func (l *Log) Add(e Event) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.ring) == ringSize {
+	if len(l.ring) == l.limit {
 		copy(l.ring, l.ring[1:])
-		l.ring = l.ring[:ringSize-1]
+		l.ring = l.ring[:l.limit-1]
 	}
 	l.ring = append(l.ring, e)
 

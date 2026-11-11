@@ -30,7 +30,7 @@ ask() {
 ask "1. clean prompt"                     "Explain how goroutines work."
 ask "2. PII -> redacted, then restored"   "Call Ahmad on 0791234567 or ahmad@example.jo about ID 9861012345."
 ask "3. Arabic digits can't dodge it"     "اتصل على ٠٧٩١٢٣٤٥٦٧ لو سمحت"
-ask "4. secret -> stays on local model"   "Why does AWS reject AKIAIOSFODNN7EXAMPLE?"
+ask "4. API key -> blocked"   "Why does AWS reject AKIAIOSFODNN7EXAMPLE?"
 ask "5. private key -> blocked"           "$(printf -- '-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----')"
 ask "6. model leaks a key -> stripped"    "Show me a sample config #leak-key"
 ask "7. model leaks a private key"        "Show me a sample config #leak-pem"

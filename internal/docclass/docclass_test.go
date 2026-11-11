@@ -43,11 +43,19 @@ func TestLabelsMapToFlags(t *testing.T) {
 	}
 }
 
-func TestUnknownOrNoneLabelsAddNothing(t *testing.T) {
-	for _, reply := range []string{`{"class":"NONE"}`, `{"class":"TOP_SECRET"}`, `{"class":""}`, "```json\n{\"class\":\"none\"}\n```", `{"x":1}`} {
+func TestNoneAddsNoFinding(t *testing.T) {
+	var n int32
+	fs, err := fake(t, `{"class":"NONE"}`, &n, 0).Classify(context.Background(), long)
+	if err != nil || len(fs) != 0 {
+		t.Errorf("NONE -> %+v %v", fs, err)
+	}
+}
+
+func TestUnknownOrMissingLabelsAreErrors(t *testing.T) {
+	for _, reply := range []string{`{"class":"TOP_SECRET"}`, `{"class":""}`, `{"x":1}`} {
 		var n int32
 		fs, err := fake(t, reply, &n, 0).Classify(context.Background(), long)
-		if err != nil || len(fs) != 0 {
+		if err == nil || len(fs) != 0 {
 			t.Errorf("%q -> %+v %v", reply, fs, err)
 		}
 	}

@@ -25,6 +25,7 @@ var secretPatterns = []struct {
 
 // key = value style assignments: api_key="...", password: hunter2, ...
 var reAssign = regexp.MustCompile(`(?i)(?:api[_\-]?key|apikey|secret|token|passwd|password|pwd|access[_\-]?key|auth)[\w\-]*["']?\s*[:=]\s*["']?([^\s"'<>,;]{6,})`)
+var reAPIKeyPlaceholder = regexp.MustCompile(`^\[API_KEY_[1-9][0-9]*\][.!?)]*$`)
 
 // long opaque tokens with no keyword in front of them
 var reOpaque = regexp.MustCompile(`\b[A-Za-z0-9_\-]{32,}\b`)
@@ -50,7 +51,7 @@ func scanSecrets(text string) []Finding {
 			out = append(out, Finding{Type: TypePassword, Start: vs, End: ve, Value: val, Priority: 80})
 			continue
 		}
-		if len(val) < 8 || looksLikeCode(lower) || shannon(val) < 3.0 {
+		if len(val) < 8 || reAPIKeyPlaceholder.MatchString(val) || looksLikeCode(lower) || shannon(val) < 3.0 {
 			continue
 		}
 		if !(hasDigit(val) && hasLetter(val)) && len(val) < 20 {

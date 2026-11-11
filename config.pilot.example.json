@@ -1,0 +1,14 @@
+{
+  "listen": "127.0.0.1:8080",
+  "cloud_base_url": "https://api.openai.com/v1",
+  "local_base_url": "http://127.0.0.1:11434/v1",
+  "local_model": "qwen2.5:7b",
+  "strict_text": true,
+  "local_unavailable": "BLOCK",
+  "max_request_bytes": 262144,
+  "max_in_flight": 4,
+  "audit_file": "",
+  "audit_recent_limit": 200,
+  "semantic": { "enabled": true, "on_error": "BLOCK", "min_len": 1 },
+  "classifier": { "enabled": true, "on_error": "BLOCK", "min_len": 1 }
+}

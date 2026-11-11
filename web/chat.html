@@ -60,7 +60,10 @@ input.key{flex:1;min-width:180px;background:var(--card);color:var(--ink);border:
   <div class="row">
     <button class="send" id="send">Send</button>
     <input class="key" id="key" type="password" autocomplete="off" placeholder="Cloud API key (optional; kept in this tab only)">
-  </div>
+    </div>
+  <details><summary class="mute">Client access token</summary>
+    <input class="key" id="clientToken" type="password" autocomplete="off" aria-label="Anti-Spy client token">
+  </details>
 </div></div>
 
 <script>
@@ -69,7 +72,10 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 
 const SAMPLES = [
   ['Phone and ID', 'Call Ahmad on 0791234567 or ahmad@example.jo about ID 9861012345. Write a short reminder.'],
-  ['Arabic digits', 'اتصل على ٠٧٩١٢٣٤٥٦٧ لو سمحت'],
+  ['1 · Arabic phone and ID', 'اتصل على ٠٧٩١٢٣٤٥٦٧ بخصوص الرقم الوطني ٩٨٦١٠١٢٣٤٥.'],
+  ['2 · Payroll', 'INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Employee B earns JOD 1,900. Summarize in one sentence.'],
+  ['3 · Private key fixture', '-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----'],
+  ['API key fixture', 'My request returns HTTP 401. Here is my API key: AKIAIOSFODNN7EXAMPLE. What should I check?'],
   ['Pasted code', 'Why is this slow? Answer in one sentence.\nfunc total(items []Item) float64 {\n    sum := 0.0\n    for _, it := range items {\n        sum += it.Price\n    }\n    return sum\n}'],
   ['Internal use only', 'INTERNAL USE ONLY. Rewrite our Q3 pricing plan so it sounds friendlier.'],
   ['Company code name', 'Summarise the status of Falcon-X, see https://wiki.corp.example.com/falcon'],
@@ -83,9 +89,9 @@ for (const [name, text] of SAMPLES) {
 
 const ROUTE_TEXT = {
   ALLOW: 'Nothing sensitive found. Sent to the cloud AI as it is.',
-  REDACT: 'Secrets hidden. Sent to the cloud AI with placeholders; the real values are put back in the answer.',
-  ROUTE_LOCAL: 'Kept on this laptop. Answered by the local AI; nothing was sent to the cloud.',
-  BLOCK: 'Blocked. Nothing was sent anywhere.',
+  REDACT: 'Sent with placeholders. Anti-Spy restores any placeholders returned in the answer.',
+  ROUTE_LOCAL: 'Routed to the local AI. The cloud received no request.',
+  BLOCK: 'Blocked. The cloud received no request.',
 };
 
 // shows text with [PHONE_1]-style placeholders highlighted (text nodes only, never HTML)
@@ -95,11 +101,6 @@ function withPlaceholders(parent, text) {
   });
 }
 
-function entities(counts) {
-  const k = Object.keys(counts || {}).sort();
-  return k.length ? k.map((t) => t + ' ×' + counts[t]).join(', ') : 'none';
-}
-
 function setVerdict(card, action, extra) {
   const v = card.querySelector('.verdict'); v.replaceChildren();
   const b = el('span', 'badge ' + action, action.replace('_', ' ')); v.append(b, el('span', 'what', ROUTE_TEXT[action] || ''));
@@ -107,43 +108,80 @@ function setVerdict(card, action, extra) {
 }
 
 async function send() {
-  const text = $('msg').value.trim(); if (!text) return;
+  const text = $('msg').value.trim(); if (!text || $('send').disabled) return;
   $('msg').value = ''; $('send').disabled = true; $('empty')?.remove();
 
   const card = el('div', 'card');
   card.append(el('p', 'lbl', 'You typed'));
-  card.append(el('pre', 'box', text));
+  const typed = el('pre', 'box', text); typed.dir = 'auto'; card.append(typed);
   const verdict = el('div', 'verdict'); verdict.style.marginTop = '12px'; verdict.append(el('span', 'mute', 'Checking…'));
   card.append(verdict, el('div', 'mute why'));
   const cols = el('div', 'cols'); card.append(cols);
-  const seen = el('div'); seen.append(el('p', 'lbl', 'What the cloud AI would see')); const seenBox = el('pre', 'box', '…'); seen.append(seenBox);
-  const rep = el('div'); const repLbl = el('p', 'lbl', 'Answer'); rep.append(repLbl); const repBox = el('pre', 'box reply'); rep.append(repBox);
+  const seen = el('details'); seen.append(el('summary', 'lbl', 'Scan preview'));
+  const seenBox = el('pre', 'box', 'Checking…'); seen.append(seenBox);
+  let previewLoaded = false;
+  seen.ontoggle = async () => {
+    if (!seen.open || previewLoaded) return;
+    previewLoaded = true;
+    try {
+      const r = await fetch('/api/scan', {method: 'POST', body: JSON.stringify({text})});
+      if (!r.ok) throw new Error('Scan failed');
+      const d = await r.json();
+      seenBox.replaceChildren();
+      if (d.action === 'ROUTE_LOCAL' || d.action === 'BLOCK') seenBox.textContent = 'Preview action: ' + d.action;
+      else withPlaceholders(seenBox, d.redacted);
+    } catch {
+      seenBox.textContent = 'Could not load preview.';
+      previewLoaded = false;
+    }
+  };
+  const rep = el('div'); const repLbl = el('p', 'lbl', 'Answer'); rep.append(repLbl); const repBox = el('pre', 'box reply'); repBox.dir = 'auto'; rep.append(repBox);
   cols.append(seen, rep);
   $('log').append(card); card.scrollIntoView({ block: 'end', behavior: 'smooth' });
 
-  // 1. preview: what would the proxy do (fast, nothing is generated)
   try {
-    const r = await fetch('/api/scan', { method: 'POST', body: JSON.stringify({ text }) });
-    const d = await r.json();
-    setVerdict(card, d.action, 'Found: ' + entities(d.counts));
-    seenBox.replaceChildren();
-    if (d.action === 'ROUTE_LOCAL') seenBox.textContent = 'Nothing. This message never leaves the laptop.';
-    else if (d.action === 'BLOCK') seenBox.textContent = 'Nothing. The request is refused.';
-    else withPlaceholders(seenBox, d.redacted);
-  } catch (e) { seenBox.textContent = 'Could not reach the proxy.'; }
-
-  // 2. the real request, streamed
-  try {
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', 'X-Antispy-Retry-Draft': '1' };
     const key = $('key').value.trim(); if (key) headers['Authorization'] = 'Bearer ' + key;
+    const clientToken = $('clientToken').value.trim();
+    if (clientToken) headers['X-Antispy-Client-Token'] = clientToken;
     const resp = await fetch('/v1/chat/completions', { method: 'POST', headers,
       body: JSON.stringify({ model: 'gpt-4o', stream: true, messages: [{ role: 'user', content: text }] }) });
     const action = resp.headers.get('X-Antispy-Action'), route = resp.headers.get('X-Antispy-Route');
-    if (action) setVerdict(card, action);
+    if (action) {
+      const found = resp.headers.get('X-Antispy-Entities');
+      setVerdict(card, action, found ? 'Detected: ' + found : '');
+      if (action === 'BLOCK') {
+        repLbl.textContent = 'Anti-Spy';
+        if (/(?:^|,)(?:API_KEY|PRIVATE_KEY)=/.test(found || '')) {
+          typed.textContent = 'Message hidden because it contains a credential.';
+          card.querySelector('.verdict .what').textContent = 'Anti-Spy blocked this credential.';
+          seen.hidden = true;
+        }
+      }
+    } else {
+      verdict.textContent = 'No gateway decision returned.';
+    }
     if (!resp.ok) {
       let msg = 'Request failed (' + resp.status + ').';
-      try { msg = (await resp.json()).error.message || msg; } catch (e) {}
-      repBox.textContent = msg; return;
+      let error;
+      try { error = (await resp.json()).error; } catch {}
+      repBox.textContent = error?.message || msg;
+      if (action === 'BLOCK' && error?.code === 'antispy_blocked' && typeof error.retry_draft === 'string' && error.retry_draft) {
+        const retry = el('button', 'chip', 'Edit and retry'); retry.type = 'button';
+        const status = el('span', 'mute'); status.setAttribute('role', 'status');
+        retry.onclick = () => {
+          const editor = $('msg');
+          if (editor.value.trim() && editor.value !== error.retry_draft) {
+            status.textContent = 'Clear the editor first to load this draft.';
+          } else {
+            editor.value = error.retry_draft;
+            status.textContent = 'Review the draft, then press Send.';
+          }
+          editor.focus();
+        };
+        const actions = el('div', 'row'); actions.append(retry, status); rep.append(actions);
+      }
+      return;
     }
     repLbl.textContent = route === 'local' ? 'Answer (local AI)' : 'Answer (cloud AI)';
     const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = '', out = '', cut = false;
@@ -164,7 +202,10 @@ async function send() {
     }
     if (cut) repBox.textContent = out + '\n[reply stopped: it contained a secret]';
     if (!out && !cut) repBox.textContent = '(empty answer)';
-  } catch (e) { repBox.textContent = 'Could not reach the proxy.'; }
+  } catch (e) {
+    if (verdict.textContent === 'Checking…') verdict.textContent = 'No gateway decision returned.';
+    repBox.textContent = 'Could not complete the request.';
+  }
   finally { $('send').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
 }
 

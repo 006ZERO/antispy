@@ -1,48 +1,39 @@
-# Anti-Spy: pitch script, demo flow, Q&A
+# Anti-Spy competition runbook
 
-Time: 3 minutes talking, 2 minutes live. Demo machine: the laptop with the fastest numbers, rehearsed twice. Everything runs locally, so no Wi-Fi is needed.
+## Demo setup
 
-## The story (say it in this order)
+Run `scripts/showcase.sh` on the demo laptop with Ollama and `qwen2.5:7b` ready. Keep two browser windows visible side by side.
 
-1. **Problem (20 s).** Employees paste real work into ChatGPT: contracts, code, salaries, customer IDs. Once it is sent, the company cannot take it back. Banning AI does not work; people use it anyway.
-2. **Idea (20 s).** Anti-Spy is a small proxy that sits between employees and any AI API. Every prompt is checked first. Sensitive parts are hidden, or the whole task moves to an AI that runs on the company's own machine.
-3. **Demo (2 min, below).**
-4. **How it works (30 s).** Three layers: rules and checksums (microseconds), company keywords and code detection, and a local model for names and whole documents. Replies are checked too.
-5. **Honesty + close (30 s).** Open source, one Go binary, no cloud dependency. We measured it, and we know where it fails.
+- Left window: [Anti-Spy Chat](http://127.0.0.1:8080/chat).
+- Right window: [Simulated cloud](http://127.0.0.1:9001/).
+- Keep the [dashboard](http://127.0.0.1:8080/) in a spare tab.
+- Reset the receiver and dashboard immediately before the demo. Use the three numbered chat presets.
+- Open the 60-second offline recording from local storage. Switch to it if the live flow stalls for 10 seconds. The video labels the local model as simulated.
 
-## Live demo, five scenes (dashboard open on a second screen)
+## 90-second walkthrough
 
-| # | Type this | What the audience sees | Line to say |
-|---|-----------|------------------------|-------------|
-| 1 | `Call Ahmad on 0791234567, ID 9861012345` | REDACT: the cloud saw placeholders, the user got real values back | "The AI never saw the number, yet the answer is complete." |
-| 2 | Same with Arabic-Indic digits | Still caught | "Tricks like Arabic digits do not get around it." |
-| 3 | Paste 8 lines of source code | ROUTE_LOCAL, answered by the local model | "Code never leaves the building." |
-| 4 | `INTERNAL USE ONLY. Rewrite our Q3 pricing plan...` | ROUTE_LOCAL | "The company's own marking is respected." |
-| 5 | `Summarise the status of Falcon-X` (company code name) | REDACT with `[PROJECT_NAME_1]` | "Each company lists its own secrets." |
+| Time | Show | Say |
+|---|---|---|
+| 0–15 s | The two windows and empty receiver | “Work prompts can contain phone numbers, IDs, or company documents. Anti-Spy checks the request before it reaches the AI provider. This window shows what our simulated provider actually received.” |
+| 15–40 s | Send **Arabic phone and ID** | “The cloud received placeholders. The chat put the original Arabic-Indic digits back in the reply.” |
+| 40–65 s | Send **Payroll** | “Company policy kept this marked payroll excerpt on the laptop. The cloud receiver still shows one request.” |
+| 65–80 s | Send **Private key fixture** | “Policy blocked the synthetic key. The receiver count stayed the same.” |
+| 80–90 s | Show the aggregate dashboard | “The dashboard records detection types, actions, routes and timing. It keeps prompt values out of the audit trail.” |
 
-Bonus if time: ask the model for a sample config and show its leaked key stripped from the reply. Show the dashboard last: counts and types only, never the values.
+Use **Clean question** and **Company code name** as Q&A examples. For a recovery example, send the **API key fixture**, then click **Edit and retry**. Show the placeholder in the editor and point out that the receiver count stays flat until you press **Send**. With `scripts/showcase.sh --offline`, label both models as simulated.
 
-## Numbers to quote (fill in after you run them, do not guess)
+## Results and Q&A
 
-- Fast rules: microseconds per prompt (dashboard column).
-- Names tier: `go run ./cmd/semeval` gave 23 of 24 covered, 0 false alarms on 15 clean prompts, median about 0.3 s.
-- Document classifier: `go run ./cmd/doceval -v`. Write the real result here: ____
-- Local model speed: qwen2.5:7b on an RTX 4060 8 GB measured 53.6 tokens/s.
+- **What has been tested?** All 11 offline end-to-end checks passed, including two runs of the showcase. The six-case team smoke set exposed 0 of 7 listed protected values at the receiver. The two Arabic or mixed-digit cases exposed 0 of 3. The local model was simulated in these runs.
+- **Can it miss data?** Yes. Model classifications can be wrong even when the response format is valid. Public documents can also be routed locally. Strict mode blocks failures to complete required checks and keeps segments over 6,000 UTF-8 bytes local.
+- **What happens if Ollama is down?** A request needing detection or local generation stays away from the cloud in strict mode. The chat shows the error.
+- **How do companies use it?** A supported Chat Completions client points at the self-hosted gateway. Local routing and detection use Ollama or a compatible local server. The pilot config adds separate operator and client credentials, limits, and bounded in-memory event retention.
+- **How does it compare with other tools?** PasteGuard also supports masking and local routing. Show Anti-Spy’s Jordanian examples and the captured payload. A fair head-to-head benchmark uses the same fixtures, hardware, and documented policy settings.
 
-## Likely questions
+## Release and rehearsal
 
-- **Is this realistic?** Yes. It is the "AI gateway / DLP proxy" pattern companies already buy. Ours is open source and self-hosted.
-- **Why not just block ChatGPT?** People route around bans; this keeps the productivity and removes the leak.
-- **What does the local model cost?** One GPU box for a team; a 7B model runs on an 8 GB card.
-- **Can it be fooled?** Yes. A prompt can try to talk the classifier into "NONE". The rule layers do not depend on the model and still apply. The README says so.
-- **What if the local model is down?** Configurable: fail open, send local, or block. Documents are never "redacted"; they are blocked.
-- **Do you store the data?** No. The audit log keeps types and counts only.
-- **Why Go?** One static binary, fast, no runtime to install.
-- **Why no fine-tuning?** Prompt plus few-shot examples was enough, and we measured instead of assuming.
-
-## Rehearsal checklist
-
-- Code freeze Nov 13. No system updates on the demo laptop afterwards.
-- Ollama running with the model already loaded (run `ollama run qwen2.5:7b` once).
-- `./scripts/demo.sh` as a fallback if the live model misbehaves.
-- A 60-second screen recording ready in case everything fails.
+- **Demo owner** runs the two-window setup and checks the screen layout. **Gateway owner** runs `go test -race ./...` and `scripts/e2e.sh` with Ollama on the demo laptop. **Evaluation owner** collects and freezes the outside-authored fixtures. **Pitch owner** confirms timing, rubric and display setup with organizers.
+- Run two timed rehearsals with outside viewers. Ask each viewer which values were hidden, which document stayed local and which request was blocked. Note any confusion and rehearse the revised explanation.
+- Test the live setup and local video on the primary and backup machines with Wi-Fi disabled. Warm the real model with a short chat request, then reset the counters.
+- The updated deck uses verified offline results. Replace them with real-model results once measured and label each dataset by its authorship. Add the GitHub URL only after a signed-out browser can open it.
+- Keep a passing build available. Rerun the affected checks and all three demo scenes after any last-minute change.
