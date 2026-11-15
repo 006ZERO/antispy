@@ -3,8 +3,10 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 
+	"github.com/gju-team/antispy/internal/demosession"
 	"github.com/gju-team/antispy/internal/detect"
 	"github.com/gju-team/antispy/internal/policy"
 )
@@ -24,6 +26,7 @@ type Config struct {
 	AuditRecentLimit int    `json:"audit_recent_limit,omitempty"`
 	ClientToken      string `json:"-"`
 	OperatorToken    string `json:"-"`
+	PublicDemo       bool   `json:"-"`
 	// LocalUnavailable is what happens when policy says ROUTE_LOCAL but no
 	// local server is configured: REDACT (default) or BLOCK.
 	LocalUnavailable policy.Action   `json:"local_unavailable"`
@@ -73,7 +76,9 @@ type SemanticConfig struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Listen:           ":8080",
+		Listen:           "127.0.0.1:8080",
+		MaxRequestBytes:  4 << 20,
+		MaxInFlight:      4,
 		CloudBaseURL:     "https://api.openai.com/v1",
 		LocalBaseURL:     "http://localhost:11434/v1",
 		LocalModel:       "qwen2.5:7b",
@@ -115,6 +120,18 @@ func LoadConfig(path string) (Config, error) {
 	if (cfg.ClientToken == "") != (cfg.OperatorToken == "") ||
 		(cfg.ClientToken != "" && cfg.ClientToken == cfg.OperatorToken) {
 		return cfg, fmt.Errorf("set both ANTISPY_CLIENT_TOKEN and ANTISPY_OPERATOR_TOKEN to distinct values")
+	}
+	host, _, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return cfg, fmt.Errorf("listen must be a host:port address: %w", err)
+	}
+	if !net.ParseIP(host).IsLoopback() && cfg.ClientToken == "" {
+		return cfg, fmt.Errorf("non-loopback listeners require ANTISPY_CLIENT_TOKEN and ANTISPY_OPERATOR_TOKEN; use a loopback IP for local access")
+	}
+	cfg.PublicDemo = os.Getenv("ANTISPY_PUBLIC_DEMO") == "1"
+	if cfg.PublicDemo && (!net.ParseIP(host).IsLoopback() || cfg.ClientToken == "" ||
+		cfg.CloudBaseURL != demosession.CloudURL || cfg.AuditFile != "") {
+		return cfg, fmt.Errorf("public demo requires a loopback gateway, gateway tokens, simulated cloud, and memory-only audit")
 	}
 	if cfg.MaxRequestBytes < 0 || cfg.MaxRequestBytes > 8<<20 || cfg.MaxInFlight < 0 {
 		return cfg, fmt.Errorf("max_request_bytes must be between 0 and 8 MiB, and max_in_flight must be nonnegative")

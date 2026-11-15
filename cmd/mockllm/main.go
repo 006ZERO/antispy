@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -26,14 +27,14 @@ func main() {
 	flag.Parse()
 
 	mux := http.NewServeMux()
-	var inbox *receiver
+	var inbox *captureStore
 	if *capture {
 		host, _, err := net.SplitHostPort(*addr)
 		ip := net.ParseIP(host)
 		if err != nil || !ip.IsLoopback() {
 			log.Fatal("-capture requires an explicit loopback IP address")
 		}
-		inbox = &receiver{}
+		inbox = &captureStore{perBrowser: os.Getenv("ANTISPY_PUBLIC_DEMO") == "1"}
 		inbox.routes(mux)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -49,7 +50,7 @@ func main() {
 			return
 		}
 		if inbox != nil {
-			inbox.record(req.Messages)
+			inbox.forRequest(r).record(req.Messages)
 		}
 		last := ""
 		if n := len(req.Messages); n > 0 {

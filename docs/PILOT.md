@@ -9,9 +9,13 @@ Start with one approved text workflow and synthetic data. Test the workflow with
 5. Start with four concurrent requests and a 256 KiB request size limit. An overloaded gateway returns HTTP 429 with `Retry-After`. The pilot keeps the last 200 metadata events in memory. Tune `audit_recent_limit` for the pilot and leave `audit_file` empty to keep retention bounded. Aggregate counters last for the process lifetime or until reset.
 6. Verify cloud payloads in the synthetic staging environment, inspect aggregate decisions during the pilot, and retain the previous tested binary and config. To roll back, restart with that pair and confirm a clean request and a protected request behave as expected.
 
-## Strict text API
+For Docker Compose, follow the [token setup in the README](../README.md#run-it). Compose publishes the gateway on host loopback. Point the HTTPS reverse proxy at that host port, pass both client and operator authentication headers as applicable, and disable buffering for event streams.
 
-`POST /v1/chat/completions` accepts a model identifier, string-content messages with role `system`, `developer`, `user`, or `assistant`, and the optional fields `stream`, `max_tokens`, `max_completion_tokens`, `temperature`, and `top_p`. Put sensitive content only in message content. The gateway rejects attachments, tools, and unsupported fields before forwarding. Detected documents and text segments exceeding 6,000 UTF-8 bytes stay on the configured local route. If required checks fail, the gateway blocks cloud forwarding. Classifier decisions remain probabilistic.
+## Text chat API
+
+`POST /v1/chat/completions` accepts a model identifier, string-content messages with role `system`, `developer`, `user`, or `assistant`, and the optional fields `stream`, `max_tokens`, `max_completion_tokens`, `temperature`, and `top_p`. The gateway rejects attachments, tools, and unsupported fields before forwarding. It also refuses upstream redirects and rejects unsupported fields in model replies. If a stream fails after text has arrived, clients receive a JSON `error` event followed by `[DONE]`.
+
+With `strict_text` enabled, detected documents and text segments exceeding 6,000 UTF-8 bytes stay on the configured local route. If required checks fail, the gateway blocks cloud forwarding. Classifier decisions remain probabilistic.
 
 ## Pilot exit
 

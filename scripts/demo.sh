@@ -7,9 +7,9 @@ trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
 go build -o bin/antispy ./cmd/antispy
 go build -o bin/mockllm ./cmd/mockllm
-./bin/mockllm -addr :9001 -name CLOUD 2>cloud.log &
-./bin/mockllm -addr :9002 -name LOCAL 2>local.log &
-ANTISPY_LISTEN=:8080 ANTISPY_CLOUD_URL=http://localhost:9001/v1 ANTISPY_LOCAL_URL=http://localhost:9002/v1 \
+./bin/mockllm -addr 127.0.0.1:9001 -name CLOUD 2>cloud.log &
+./bin/mockllm -addr 127.0.0.1:9002 -name LOCAL 2>local.log &
+ANTISPY_LISTEN=127.0.0.1:8080 ANTISPY_CLOUD_URL=http://127.0.0.1:9001/v1 ANTISPY_LOCAL_URL=http://127.0.0.1:9002/v1 \
   ANTISPY_AUDIT_FILE= ./bin/antispy -config scripts/demo.config.json 2>proxy.log &
 sleep 1
 
@@ -19,7 +19,7 @@ ask() {
   esc=$(printf '%s' "$2" | sed ':a;N;$!ba;s/\\/\\\\/g;s/"/\\"/g;s/\n/\\n/g')
   echo; echo "=== $1"
   echo "user wrote : $2" | head -3
-  curl -si localhost:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  curl -si 127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
     -d "{\"model\":\"gpt-4o\",\"stream\":$stream,\"messages\":[{\"role\":\"user\",\"content\":\"$esc\"}]}" |
     tr -d '\r' | awk '
       /^HTTP/                  {printf "proxy says : %s\n", $0}
@@ -52,4 +52,4 @@ ask "11. company code name -> redacted" "Summarise the status of Falcon-X, see h
 
 echo; echo "=== what the fake CLOUD model actually received (cloud.log)"; grep received cloud.log | sed 's/^[0-9/]* [0-9:]* //'
 echo; echo "=== what the fake LOCAL model actually received (local.log)"; grep received local.log | sed 's/^[0-9/]* [0-9:]* //'
-echo; echo "=== audit stats (types and counts only, never values)"; curl -s localhost:8080/api/stats; echo
+echo; echo "=== audit stats (types and counts only, never values)"; curl -s 127.0.0.1:8080/api/stats; echo

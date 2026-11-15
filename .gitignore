@@ -3,3 +3,6 @@ bin/
 audit.jsonl
 
 /output/
+
+.wrangler/
+.dev.vars*

@@ -4,67 +4,209 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Anti-Spy Chat</title>
+<base target="_top">
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mute:#667085;--line:#e4e7ec;--accent:#0b6e4f;
---allow:#475467;--redact:#b54708;--local:#175cd3;--block:#b42318;--ph:#fef0c7;--phink:#7a2e0e;
---mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--ink:#e8eaed;--mute:#98a2b3;--line:#2a303a;--accent:#3ccf91;
---allow:#98a2b3;--redact:#f79009;--local:#53b1fd;--block:#f97066;--ph:#4a2f0a;--phink:#fdb022}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:980px;margin:0 auto;padding:20px 16px 220px}
-header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-h1{font-size:22px;margin:0}
-.sub,.mute{color:var(--mute)}
-.mute{font-size:14px}
-a{color:var(--accent)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
-.lbl{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
-.box{white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;
-font:14px/1.5 var(--mono);margin:0}
-.ph{background:var(--ph);color:var(--phink);border-radius:4px;padding:0 3px;font-weight:600}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
-@media (max-width:760px){.cols{grid-template-columns:1fr}}
-.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1.5px solid currentColor}
-.ALLOW{color:var(--allow)}.REDACT{color:var(--redact)}.ROUTE_LOCAL{color:var(--local)}.BLOCK{color:var(--block)}
-.verdict{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.verdict .what{font-weight:600}
-.reply{min-height:1.5em}
-.dock{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px 16px}
-.dockin{max-width:980px;margin:0 auto}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.chip{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
-.chip:hover{border-color:var(--accent)}
-textarea{width:100%;height:72px;resize:none;background:var(--card);color:var(--ink);border:1px solid var(--line);
-border-radius:10px;padding:10px 12px;font:15px/1.5 var(--mono)}
-.row{display:flex;gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap}
-button.send{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 18px;font:inherit;font-weight:600;cursor:pointer}
-button.send:disabled{opacity:.5;cursor:default}
-input.key{flex:1;min-width:180px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:13px var(--mono)}
-.empty{text-align:center;padding:40px 0;color:var(--mute)}
+:root {
+  color-scheme: dark;
+  --canvas: #1c1c1e;
+  --surface: #2b2b2e;
+  --line: #38383d;
+  --ink: #f8f8fa;
+  --muted: #a4a4ad;
+  --blue: #92aaff;
+  --mono: ui-monospace, "DejaVu Sans Mono", monospace;
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border-top: 1px solid #34303f;
+  background: var(--canvas);
+  color: var(--ink);
+}
+button, input, textarea { font: inherit; }
+a { color: var(--blue); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+main { min-height: 0; overflow-y: auto; }
+#log { width: min(760px, 100% - 32px); margin: 0 auto; padding: 96px 0 16px; }
+.empty {
+  position: absolute;
+  inset: 50% 24px auto;
+  transform: translateY(-50%);
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+  font-size: clamp(1.8rem, 4.2vw, 2.55rem);
+  font-weight: 650;
+  letter-spacing: -.036em;
+  line-height: 1.16;
+}
+.empty span { color: #9c9ca5; }
+.tools { position: fixed; z-index: 2; top: 21px; left: 50%; transform: translateX(-50%); }
+.tools > summary, .dashboard {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .82rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tools > summary { list-style: none; flex-direction: column; }
+.tools > summary::-webkit-details-marker { display: none; }
+.circle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.circle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: translateY(2px) rotate(-45deg);
+}
+.tools[open] > summary .circle::before { transform: translateY(-2px) rotate(135deg); }
+.dashboard { position: fixed; z-index: 1; right: 20px; top: 50%; transform: translateY(-50%); gap: 8px; }
+.dashboard .circle::before { transform: translateX(-2px) rotate(45deg); }
+.dashboard:hover, .tools > summary:hover { color: var(--ink); }
+.tool-panel {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 12px);
+  width: min(390px, 100vw - 32px);
+  max-height: calc(100dvh - 115px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #242427;
+  box-shadow: 0 12px 38px #0006;
+}
+.tool-panel h2 { font-size: .88rem; margin: 0 0 8px; }
+.tool-panel nav { display: flex; gap: 16px; margin-block: 16px; font-size: .86rem; }
+.tool-panel label { display: grid; gap: 4px; margin-top: 10px; color: var(--muted); font-size: .85rem; }
+.tool-panel input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 7px 10px;
+}
+.chips, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: .8rem;
+}
+.chip:hover { border-color: var(--blue); }
+.dock { position: relative; padding: 8px 16px max(26px, env(safe-area-inset-bottom)); }
+.dockin { width: min(760px, 100%); margin: 0 auto; }
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 7px 7px 20px;
+  border: 1px solid transparent;
+  border-radius: 30px;
+  background: var(--surface);
+}
+textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: min(144px, 25dvh);
+  padding: 9px 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: .95rem;
+}
+.composer textarea:focus-visible { outline: none; }
+textarea::placeholder { color: #93939c; }
+.composer:focus-within { border-color: #367fbd; }
+.send {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border: 4px solid #20232d;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #282e49, #181e35 63%, #121624 82%);
+  box-shadow: inset 0 0 0 1px #6486fa, inset 0 0 10px #4064db, 0 0 5px #4266df44;
+  cursor: pointer;
+}
+.send:hover { box-shadow: inset 0 0 0 1px #a8bbff, inset 0 0 13px #6083ff, 0 0 8px #6486fa88; }
+.send:disabled { opacity: .66; cursor: default; }
+#draft-handoff { margin: 0 0 8px; }
+.card { background: #242427; border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.mute { color: var(--muted); font-size: .85rem; }
+.lbl { color: var(--muted); font-size: .76rem; font-weight: 600; margin: 0 0 6px; }
+summary.lbl { cursor: pointer; }
+.box { margin: 0; padding: 10px 12px; background: var(--canvas); border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
+.ph { background: #414c77; border-radius: 4px; color: #e0e7ff; padding: 0 3px; }
+.cols { display: grid; gap: 12px; margin-top: 12px; }
+.verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; font-size: .87rem; }
+.badge { border: 1px solid currentColor; border-radius: 99px; padding: 1px 8px; font-size: .72rem; font-weight: 650; }
+.ALLOW { color: #9edabd; }
+.REDACT { color: #ffc389; }
+.ROUTE_LOCAL { color: #a6baff; }
+.BLOCK { color: #ff9eaa; }
+.reply { min-height: 1.5em; }
+.card .row { margin-top: 10px; }
+@media (max-width: 1040px) {
+  .dashboard { top: 21px; transform: none; right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 </style>
 </head>
 <body>
-<main>
-<header>
-  <h1>Anti-Spy Chat</h1>
-  <span class="sub">Type anything you would be afraid to paste into an AI.</span>
-  <span class="mute" style="margin-left:auto"><a href="/">Dashboard</a></span>
-</header>
-<div id="log"><div class="empty" id="empty">Try one of the examples below, or type your own message.</div></div>
+<details class="tools" id="tools">
+  <summary><span class="circle" aria-hidden="true"></span>Tools</summary>
+  <section class="tool-panel" aria-label="Chat tools">
+    <h2>Example prompts</h2>
+    <div class="chips" id="chips"></div>
+    <nav aria-label="Anti-Spy workspace">
+      <a href="/analysis">File analysis</a>
+      <a href="/policy">Policy sandbox</a>
+    </nav>
+    <label>Cloud API key (optional)<input id="key" type="password" autocomplete="off"></label>
+    <label>Anti-Spy client token<input id="clientToken" type="password" autocomplete="off"></label>
+  </section>
+</details>
+<a href="/" class="dashboard">Dashboard<span class="circle" aria-hidden="true"></span></a>
+<main aria-label="Anti-Spy Chat">
+  <div id="log"><h1 class="empty" id="empty">What would you like <span>to ask?</span></h1></div>
 </main>
-
-<div class="dock"><div class="dockin">
-  <div class="chips" id="chips"></div>
-  <textarea id="msg" spellcheck="false" placeholder="Type a message. Enter to send, Shift+Enter for a new line."></textarea>
-  <div class="row">
-    <button class="send" id="send">Send</button>
-    <input class="key" id="key" type="password" autocomplete="off" placeholder="Cloud API key (optional; kept in this tab only)">
-    </div>
-  <details><summary class="mute">Client access token</summary>
-    <input class="key" id="clientToken" type="password" autocomplete="off" aria-label="Anti-Spy client token">
-  </details>
-</div></div>
+<div class="dock">
+  <div class="dockin">
+    <p id="draft-handoff" class="mute" role="status" hidden>Review the payroll draft, then press Send to submit it to the gateway.</p>
+    <form class="composer" id="composer">
+      <textarea id="msg" rows="1" spellcheck="false" dir="auto" aria-label="Message" placeholder="Ask Anti-Spy anything…"></textarea>
+      <button class="send" id="send" type="submit" aria-label="Send" title="Send"></button>
+    </form>
+  </div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -83,7 +225,12 @@ const SAMPLES = [
 ];
 for (const [name, text] of SAMPLES) {
   const b = el('button', 'chip', name); b.type = 'button';
-  b.onclick = () => { $('msg').value = text; $('msg').focus(); };
+  b.onclick = () => {
+    $('msg').value = text;
+    $('tools').open = false;
+    updateComposer();
+    $('msg').focus();
+  };
   $('chips').append(b);
 }
 
@@ -107,9 +254,15 @@ function setVerdict(card, action, extra) {
   if (extra) card.querySelector('.why').textContent = extra;
 }
 
+function updateComposer() {
+  const editor = $('msg');
+  editor.style.height = 'auto';
+  editor.style.height = editor.scrollHeight + 'px';
+}
+
 async function send() {
   const text = $('msg').value.trim(); if (!text || $('send').disabled) return;
-  $('msg').value = ''; $('send').disabled = true; $('empty')?.remove();
+  $('msg').value = ''; updateComposer(); $('draft-handoff').hidden = true; $('send').disabled = true; $('empty')?.remove();
 
   const card = el('div', 'card');
   card.append(el('p', 'lbl', 'You typed'));
@@ -175,6 +328,7 @@ async function send() {
             status.textContent = 'Clear the editor first to load this draft.';
           } else {
             editor.value = error.retry_draft;
+            updateComposer();
             status.textContent = 'Review the draft, then press Send.';
           }
           editor.focus();
@@ -194,8 +348,20 @@ async function send() {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim(); if (data === '[DONE]') continue;
         try {
-          const ch = JSON.parse(data).choices?.[0];
-          if (ch?.delta?.content) { out += ch.delta.content; repBox.textContent = out; }
+          const event = JSON.parse(data);
+          if (event.error) {
+            repBox.textContent = (out ? out + '\n' : '') + event.error.message;
+            await rd.cancel();
+            return;
+          }
+          const ch = event.choices?.[0];
+          if (ch?.delta?.content) {
+            const viewport = document.querySelector('main');
+            const follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 90;
+            out += ch.delta.content;
+            repBox.textContent = out;
+            if (follow) viewport.scrollTop = viewport.scrollHeight;
+          }
           if (ch?.finish_reason === 'content_filter') cut = true;
         } catch (e) {}
       }
@@ -209,8 +375,31 @@ async function send() {
   finally { $('send').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
 }
 
-$('send').onclick = send;
-$('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+try {
+  const payrollDraft = sessionStorage.getItem('antispy.payroll-draft');
+  if (payrollDraft) {
+    sessionStorage.removeItem('antispy.payroll-draft');
+    $('msg').value = payrollDraft;
+    updateComposer();
+    $('draft-handoff').hidden = false;
+    $('msg').focus();
+  }
+} catch {}
+
+$('composer').addEventListener('submit', event => { event.preventDefault(); send(); });
+$('msg').addEventListener('input', updateComposer);
+$('msg').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $('composer').requestSubmit();
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('tools').open) {
+    $('tools').open = false;
+    $('tools').querySelector('summary').focus();
+  }
+});
 </script>
 </body>
 </html>

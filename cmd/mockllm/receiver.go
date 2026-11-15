@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+
+	"github.com/gju-team/antispy/internal/demosession"
 )
 
 //go:embed receiver.html
@@ -20,6 +22,23 @@ type receiver struct {
 	mu       sync.Mutex
 	requests int
 	messages []receivedMessage
+}
+
+type captureStore struct {
+	perBrowser bool
+	shared     receiver
+	sessions   demosession.Store[*receiver]
+}
+
+func (c *captureStore) forRequest(r *http.Request) *receiver {
+	if !c.perBrowser {
+		return &c.shared
+	}
+	id := r.Header.Get(demosession.Header)
+	if !demosession.Valid(id) {
+		return &receiver{}
+	}
+	return c.sessions.Get(id, func() *receiver { return &receiver{} })
 }
 
 func (r *receiver) record(messages []message) {
@@ -39,13 +58,14 @@ func (r *receiver) record(messages []message) {
 	}
 }
 
-func (r *receiver) routes(mux *http.ServeMux) {
+func (c *captureStore) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(receiverPage)
 	})
-	mux.HandleFunc("GET /api/received", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/received", func(w http.ResponseWriter, req *http.Request) {
+		r := c.forRequest(req)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -61,6 +81,7 @@ func (r *receiver) routes(mux *http.ServeMux) {
 			http.Error(w, "missing reset header", http.StatusForbidden)
 			return
 		}
+		r := c.forRequest(req)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.requests, r.messages = 0, nil

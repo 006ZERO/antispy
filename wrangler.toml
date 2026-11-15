@@ -1,0 +1,21 @@
+name = "antispy-demo"
+main = "deploy/cloudflare/worker.js"
+compatibility_date = "2026-09-30"
+workers_dev = true
+preview_urls = false
+
+[[containers]]
+class_name = "AntiSpyDemo"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./deploy/cloudflare/Dockerfile"
+build_context = "."
+
+[[durable_objects.bindings]]
+name = "DEMO"
+class_name = "AntiSpyDemo"
+
+[exports.AntiSpyDemo]
+type = "durable-object"
+storage = "sqlite"

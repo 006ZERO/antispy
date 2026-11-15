@@ -79,11 +79,10 @@ func TestStrictTextRouting(t *testing.T) {
 	}
 }
 
-func TestStrictTextRejectsUnsupportedInputBeforeForwarding(t *testing.T) {
+func TestDefaultRejectsUnsupportedInputBeforeForwarding(t *testing.T) {
 	cloud := newMock("cloud")
 	t.Cleanup(cloud.Close)
 	cfg := DefaultConfig()
-	cfg.StrictText = true
 	cfg.CloudBaseURL, cfg.LocalBaseURL = cloud.URL+"/v1", cloud.URL+"/v1"
 	log, _ := audit.New("")
 	handler := New(cfg, log).Handler()

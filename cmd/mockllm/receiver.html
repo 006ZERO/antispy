@@ -43,10 +43,10 @@
     resetPending = false;
     try {
       if (clear) {
-        const result = await fetch('/api/reset', {method: 'POST', headers: {'X-Antispy-Demo': 'reset'}});
+        const result = await fetch('api/reset', {method: 'POST', headers: {'X-Antispy-Demo': 'reset'}});
         if (!result.ok) throw new Error('reset failed');
       }
-      const reply = await fetch('/api/received', {cache: 'no-store'});
+      const reply = await fetch('api/received', {cache: 'no-store'});
       if (!reply.ok) throw new Error('receiver unavailable');
       const state = await reply.json();
       const label = state.requests + (state.requests === 1 ? ' request received' : ' requests received');

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private File Analysis · Anti-Spy</title>
+<link rel="stylesheet" href="/assets/console.css">
+</head>
+<body>
+<header class="topbar">
+  <nav aria-label="Anti-Spy">
+    <a class="brand" href="/">Anti-Spy</a>
+    <a href="/">Dashboard</a><a href="/chat">Chat</a>
+    <a href="/analysis" aria-current="page">File analysis</a><a href="/policy">Policy sandbox</a>
+  </nav>
+</header>
+<main>
+  <header class="page-head">
+    <h1>Private File Analysis</h1>
+    <p class="muted">Compare payroll by department. The gateway calculates totals locally and shows the CSV lines behind each result.</p>
+  </header>
+  <section class="panel" aria-labelledby="files-heading">
+    <h2 id="files-heading">Payroll CSVs</h2>
+    <p class="muted small" id="requirements">Use <code>employee_id</code>, <code>department</code>, and <code>salary</code> columns. Use one row per employee and the same currency in both files. Maximum 256 KiB per file.</p>
+    <form id="files">
+      <div class="controls">
+        <label><span>Current payroll</span><input id="current" type="file" accept=".csv,text/csv" aria-describedby="requirements"></label>
+        <label><span>Previous payroll (optional)</span><input id="previous" type="file" accept=".csv,text/csv" aria-describedby="requirements"></label>
+      </div>
+      <div class="row"><button class="primary" id="analyze" type="submit">Analyze payroll</button><button id="sample" type="button">Try sample comparison</button><span id="file-status" role="status" class="muted small"></span></div>
+    </form>
+  </section>
+  <section id="report" aria-label="Payroll report" hidden>
+    <div id="totals" class="metrics"></div>
+    <section class="panel">
+      <h2>Department breakdown</h2>
+      <p id="drivers" class="muted"></p>
+      <div class="table-scroll"><table>
+        <thead><tr><th scope="col">Department</th><th scope="col" class="num prior">Previous</th><th scope="col" class="num">Current</th><th scope="col" class="num prior">Change</th><th scope="col" class="num">Current rows</th></tr></thead>
+        <tbody id="departments"></tbody>
+      </table></div>
+    </section>
+    <div class="split">
+      <section class="panel"><h2>Source rows</h2><div id="evidence"></div></section>
+      <section class="panel" aria-labelledby="sharing-heading">
+        <h2 id="sharing-heading">Review a sharing draft</h2>
+        <p class="small muted">Select department totals. Drafts use generic department labels and require at least three unique employee IDs in every included period. Review the figures before sharing.</p>
+        <div id="choices" class="check-list"></div>
+        <pre id="draft" hidden></pre>
+        <div class="row"><button id="copy-draft" type="button" disabled>Copy reviewed draft</button><button id="open-chat" type="button" disabled>Open draft in chat</button></div>
+        <p id="draft-status" class="small muted" role="status">Chat applies the active policy when you send.</p>
+      </section>
+    </div>
+  </section>
+</main>
+<script src="/assets/console.js"></script>
+<script>
+const {get, element, json, cell} = ui;
+const sampleRows = [
+  ['S01', 'Engineering', 2700, 2850], ['S02', 'Engineering', 2400, 2600], ['S03', 'Engineering', 2500, 3000],
+  ['S04', 'Operations', 1800, 1900], ['S05', 'Operations', 1850, 1850], ['S06', 'Operations', 1950, 1950],
+  ['S07', 'Support', 1700, 1550], ['S08', 'Support', 1600, 1500], ['S09', 'Support', 1750, 1750]
+];
+const sampleCSV = column => ['employee_id,department,salary', ...sampleRows.map(row => [row[0], row[1], row[column]].join(','))].join('\n');
+const money = (n, grouping = true) => {
+  const units = Math.floor(Math.abs(n) / 1000);
+  const fraction = String(Math.abs(n) % 1000).padStart(3, '0');
+  return (n < 0 ? '−' : '') + units.toLocaleString('en', {useGrouping: grouping}) + '.' + fraction;
+};
+const delta = n => (n > 0 ? '+' : '') + money(n);
+
+async function readCSV(file) {
+  if (file.size > 256 * 1024) throw new Error('Choose a CSV no larger than 256 KiB.');
+  try {
+    return new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
+  } catch {
+    throw new Error('Save the file as UTF-8 CSV and try again.');
+  }
+}
+
+function metric(label, value) {
+  const box = element('div', undefined, 'panel metric');
+  box.append(element('span', label, 'muted small'), element('b', value));
+  return box;
+}
+
+function evidencePeriod(label, period) {
+  const section = element('section');
+  section.append(element('h3', label));
+  if (!period.rows?.length) {
+    section.append(element('p', 'No rows in this period.', 'muted small'));
+    return section;
+  }
+  const list = element('ul');
+  for (const row of period.rows) list.append(element('li', 'CSV line ' + row.line + ' · ' + money(row.amount)));
+  section.append(list);
+  return section;
+}
+
+function renderSharing(report) {
+  const choices = get('choices');
+  const draft = get('draft');
+  const open = get('open-chat');
+  const copy = get('copy-draft');
+  choices.replaceChildren();
+  const eligible = [];
+  const refresh = () => {
+    const selected = eligible.filter(item => item.checkbox.checked);
+    draft.textContent = selected.length ? [
+      'Help me write a short update using these selected department totals.',
+      ...selected.map(({group, alias}) => report.has_previous
+        ? alias + ' — previous ' + money(group.previous.total, false) + '; current ' + money(group.current.total, false)
+        : alias + ' — current ' + money(group.current.total, false))
+    ].join('\n') : '';
+    draft.hidden = !selected.length;
+    open.disabled = !selected.length;
+    copy.disabled = !selected.length;
+    get('draft-status').textContent = 'Chat applies the active policy when you send.';
+  };
+  report.departments.forEach((group, index) => {
+    const label = element('label');
+    if (!group.shareable) {
+      label.className = 'muted small';
+      label.textContent = group.name + ' — too few employees for this draft';
+    } else {
+      const alias = 'Department ' + (index + 1);
+      const checkbox = element('input');
+      checkbox.type = 'checkbox';
+      checkbox.onchange = refresh;
+      label.append(checkbox, document.createTextNode(' ' + group.name + ' → ' + alias));
+      eligible.push({group, alias, checkbox});
+    }
+    choices.append(label);
+  });
+  open.onclick = () => {
+    try {
+      sessionStorage.setItem('antispy.payroll-draft', draft.textContent);
+      location.assign('/chat');
+    } catch {
+      get('draft-status').textContent = 'Browser storage is unavailable. Copy the reviewed text into chat manually.';
+    }
+  };
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(draft.textContent);
+      get('draft-status').textContent = 'Reviewed draft copied.';
+    } catch {
+      get('draft-status').textContent = 'Select the reviewed text to copy it manually.';
+    }
+  };
+  refresh();
+}
+
+function render(report) {
+  const totals = get('totals');
+  totals.replaceChildren(metric('Current payroll', money(report.current.total)), metric('Current payroll rows', report.current.count));
+  if (report.has_previous) {
+    totals.append(metric('Previous payroll', money(report.previous.total)), metric('Net change', delta(report.change)));
+  }
+  for (const column of document.querySelectorAll('.prior')) column.hidden = !report.has_previous;
+
+  const ranking = [...report.departments].sort((a, b) => b.change - a.change);
+  const largest = ranking[0];
+  const smallest = ranking.at(-1);
+  const driver = (label, value) => label + ' ' + ranking.filter(group => group.change === value).map(group => group.name).join(', ') + ' (' + delta(value) + ')';
+  const highest = Math.max(...ranking.map(group => group.current.total));
+  const leaders = ranking.filter(group => group.current.count && group.current.total === highest).map(group => group.name);
+  const drivers = ['Highest current payroll: ' + leaders.join(', ') + ' (' + money(highest) + ')'];
+  if (report.has_previous && largest.change > 0) drivers.push(driver('Largest increase:', largest.change));
+  if (report.has_previous && smallest.change < 0) drivers.push(driver('Largest decrease:', smallest.change));
+  get('drivers').textContent = drivers.join(' · ');
+
+  const rows = get('departments');
+  const evidence = get('evidence');
+  rows.replaceChildren();
+  evidence.replaceChildren();
+  for (const group of ranking) {
+    const row = element('tr');
+    row.append(element('th', group.name));
+    row.firstElementChild.scope = 'row';
+    if (report.has_previous) cell(row, money(group.previous.total), 'num');
+    cell(row, money(group.current.total), 'num');
+    if (report.has_previous) cell(row, delta(group.change), 'num');
+    cell(row, group.current.count, 'num');
+    rows.append(row);
+    const details = element('details', undefined, 'evidence');
+    details.append(element('summary', group.name), evidencePeriod('Current CSV', group.current));
+    if (report.has_previous) details.append(evidencePeriod('Previous CSV', group.previous));
+    evidence.append(details);
+  }
+  renderSharing(report);
+  get('report').hidden = false;
+}
+
+const inputs = ['current', 'previous', 'analyze', 'sample'].map(get);
+for (const input of inputs.slice(0, 2)) input.addEventListener('change', () => {
+  get('report').hidden = true;
+  get('file-status').textContent = '';
+});
+async function analyze(useSample) {
+  const status = get('file-status');
+  get('report').hidden = true;
+  inputs.forEach(input => input.disabled = true);
+  status.className = 'muted small';
+  status.textContent = 'Calculating on this gateway…';
+  try {
+    const current = get('current').files[0], previous = get('previous').files[0];
+    if (!useSample && !current) throw new Error('Choose a current payroll CSV.');
+    const payload = useSample ? {current: sampleCSV(3), previous: sampleCSV(2)} : {current: await readCSV(current)};
+    if (!useSample && previous) payload.previous = await readCSV(previous);
+    if (useSample) { get('current').value = ''; get('previous').value = ''; }
+    render(await json('/api/payroll/compare', payload));
+    status.textContent = useSample ? 'Synthetic sample analyzed. No model requests.' : 'Analysis complete. No model requests.';
+  } catch (error) {
+    status.className = 'error small';
+    status.textContent = error.message;
+  } finally {
+    inputs.forEach(input => input.disabled = false);
+  }
+}
+get('files').onsubmit = event => { event.preventDefault(); analyze(false); };
+get('sample').onclick = () => analyze(true);
+</script>
+</body>
+</html>

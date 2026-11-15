@@ -6,6 +6,7 @@ package normalize
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -28,12 +29,10 @@ func fold(r rune) (rune, bool) {
 		return '0' + (r - 0x0660), false
 	case r >= 0x06F0 && r <= 0x06F9: // Extended Arabic-Indic (Persian/Urdu)
 		return '0' + (r - 0x06F0), false
-	case r >= 0xFF10 && r <= 0xFF19: // full-width digits
-		return '0' + (r - 0xFF10), false
-	case r >= 0xFF21 && r <= 0xFF3A: // full-width A-Z
-		return 'A' + (r - 0xFF21), false
-	case r >= 0xFF41 && r <= 0xFF5A: // full-width a-z
-		return 'a' + (r - 0xFF41), false
+	case r >= 0xFF01 && r <= 0xFF5E: // full-width ASCII, including punctuation
+		return r - 0xFEE0, false
+	case r != ' ' && unicode.Is(unicode.Zs, r): // nonbreaking, thin and other horizontal spaces
+		return ' ', false
 	case r == 0x200B, r == 0x200C, r == 0x200D, r == 0x2060, r == 0xFEFF, r == 0x00AD:
 		return 0, true // zero-width / soft hyphen: invisible, dropped
 	}

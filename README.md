@@ -27,6 +27,12 @@ scripts/showcase.sh --offline
 
 Open [Anti-Spy Chat](http://127.0.0.1:8080/chat) and [Simulated cloud](http://127.0.0.1:9001/) side by side. Use the three numbered presets for Arabic-Indic identifiers, payroll, and a synthetic private key. The receiver shows the actual chat text sent upstream and keeps the last 10 messages in memory. The offline launcher uses simulated local model responses and binds the demo processes to loopback. Stop the launcher with Ctrl+C.
 
+- **[Private File Analysis](http://127.0.0.1:8080/analysis)** calculates exact payroll totals for one UTF-8 CSV or compares two periods. Use `employee_id,department,salary` columns, one row per employee, consistent department labels, and one currency. Files can be up to 256 KiB or 2,000 rows each, subject to the configured HTTP request limit. The report includes CSV line references. Calculation runs inside Anti-Spy and calls neither model. Use **Try sample comparison** to see it without uploading a file.
+- **Reviewed sharing** builds a draft from selected department totals with generic labels and omits employee IDs and row-level pay. A department needs at least three unique IDs in each period included in the draft. Copy the reviewed text or open it in chat. Pressing **Send** in chat applies the active gateway policy.
+- **[Policy Sandbox](http://127.0.0.1:8080/policy)** compares the active fast rules with a temporary replacement rule on up to 12 samples. It leaves the active policy and audit counters untouched and calls neither model.
+
+For a hosted tester demo, see the [Render Free setup](deploy/render/README.md) or the [Cloudflare Containers setup](deploy/cloudflare/README.md), which requires Workers Paid.
+
 For real local answers, start Ollama on loopback with `qwen2.5:7b` installed, then run `scripts/showcase.sh`. The simulated cloud still captures the requests locally. See the [competition runbook](docs/PITCH.md), [evaluation](evaluation/README.md), and [company pilot setup](docs/PILOT.md).
 
 ## Run it
@@ -40,15 +46,18 @@ go build -o antispy ./cmd/antispy
 ANTISPY_CLOUD_URL=https://api.openai.com/v1 ./antispy          # dashboard at http://localhost:8080/
 # or: ./antispy -config config.example.json
 
-# docker (proxy + Ollama)
+# Docker Compose (proxy + Ollama). Keep these two values for the running stack.
+export ANTISPY_CLIENT_TOKEN="$(openssl rand -hex 32)"
+export ANTISPY_OPERATOR_TOKEN="$(openssl rand -hex 32)"
 docker compose up -d --build
-docker compose exec ollama ollama pull qwen2.5:7b              # qwen2.5:3b for a weak laptop
+docker compose exec ollama ollama pull qwen2.5:7b
 ```
 
-Point any OpenAI-compatible tool at `http://<proxy-host>:8080/v1`. The client keeps sending its own `Authorization` header, which is forwarded to the cloud only (never to the local server).
-Optional header `X-Antispy-User: ahmad` labels the audit log.
+The binary and Compose publish the gateway at `http://127.0.0.1:8080` by default. For Compose, sign in to the dashboard with username `operator` and the operator token. Enter the client token under **Client access token** in Chat. API clients send that token in `X-Antispy-Client-Token` and use `Authorization: Bearer …` for their provider key. For network access, keep the gateway behind an HTTPS reverse proxy and follow the [pilot setup](docs/PILOT.md). A listener outside loopback requires both tokens.
 
-Response headers for demos: `X-Antispy-Action`, `X-Antispy-Route`, `X-Antispy-Entities`, and `X-Antispy-Out-Action` when the reply was changed.
+The [text chat API](docs/PILOT.md#text-chat-api) rejects unsupported request fields and model reply fields. The default gateway handles four work requests at once and caps request bodies at 4 MiB, with lower caps on individual routes. Model generation has five minutes to complete. Upstream replies are limited to 8 MiB, with an additional 256 KiB limit per streaming event.
+
+The gateway reports decisions using `X-Antispy-Action`, `X-Antispy-Route`, and `X-Antispy-Entities`. A changed JSON reply also gets `X-Antispy-Out-Action`.
 
 ## What it detects
 
@@ -123,7 +132,7 @@ If it ran after, the user's own phone number we had just put back would be flagg
 ## Chat page and dashboard
 
 - `/chat` is a small chat window served by the proxy. For each message it shows what you typed, the gateway decision (allow, redact, keep local, block), and the streamed answer. Expand Scan preview for a tentative scan with highlighted placeholders. It has one-click examples. An optional field takes a cloud API key, which stays in that browser tab.
-- `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The default config is for trusted networks. See the [pilot setup](docs/PILOT.md) for separate client and operator access.
+- `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The default config binds to loopback. See the [pilot setup](docs/PILOT.md) for separate client and operator access.
 
 ## Tests
 

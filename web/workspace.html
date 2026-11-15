@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anti-Spy</title>
+  <script>
+    document.documentElement.dataset.view = location.pathname === '/chat' ? 'chat' : 'dashboard';
+  </script>
+  <style>
+    :root { color-scheme: dark; background: #1c1c1e; }
+    body { margin: 0; overflow: hidden; }
+    iframe {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #1c1c1e;
+    }
+    #chat-view { transform: translateX(-100%); }
+    #dashboard-view { transform: translateX(100%); }
+    [data-view="chat"] #chat-view,
+    [data-view="dashboard"] #dashboard-view { transform: translateX(0); }
+    @media (prefers-reduced-motion: no-preference) {
+      .animate iframe { transition: transform 320ms cubic-bezier(.25, .72, .25, 1); }
+    }
+  </style>
+</head>
+<body>
+  <iframe id="chat-view" title="Anti-Spy Chat" src="/views/chat"></iframe>
+  <iframe id="dashboard-view" title="Anti-Spy Dashboard" src="/views/dashboard"></iframe>
+  <script>
+    const workspace = document.documentElement;
+    const frames = {
+      chat: document.getElementById('chat-view'),
+      dashboard: document.getElementById('dashboard-view'),
+    };
+    const routes = { chat: '/chat', dashboard: '/' };
+
+    function showView(view, moveFocus = false) {
+      workspace.dataset.view = view;
+      for (const [name, frame] of Object.entries(frames)) {
+        frame.inert = name !== view;
+        frame.setAttribute('aria-hidden', String(frame.inert));
+      }
+      document.title = frames[view].title;
+      if (view === 'dashboard') frames.dashboard.contentWindow.dispatchEvent(new Event('antispy:dashboard-visible'));
+      if (moveFocus) frames[view].focus({ preventScroll: true });
+    }
+
+    for (const frame of Object.values(frames)) {
+      frame.addEventListener('load', () => {
+        frame.contentDocument.addEventListener('click', event => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
+              event.ctrlKey || event.shiftKey || event.altKey) return;
+          const link = event.target.closest('a[href]');
+          if (!link || link.hasAttribute('target') || link.hasAttribute('download')) return;
+          const url = new URL(link.href);
+          if (url.origin !== location.origin || url.search || url.hash) return;
+          const nextView = Object.keys(routes).find(view => routes[view] === url.pathname);
+          if (!nextView) return;
+          event.preventDefault();
+          if (workspace.dataset.view === nextView) return;
+          workspace.classList.add('animate');
+          history.pushState(null, '', routes[nextView]);
+          showView(nextView, event.detail === 0);
+        });
+      });
+    }
+    showView(workspace.dataset.view);
+    window.addEventListener('popstate', () => {
+      workspace.classList.add('animate');
+      showView(location.pathname === routes.chat ? 'chat' : 'dashboard');
+    });
+  </script>
+</body>
+</html>

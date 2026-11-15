@@ -34,7 +34,8 @@ func (g *Gateway) guard(next http.Handler) http.Handler {
 			}
 		}
 
-		if slots != nil && r.Method == http.MethodPost && (chat || r.URL.Path == "/api/scan") {
+		workspace := r.URL.Path == "/api/scan" || r.URL.Path == "/api/payroll/compare" || r.URL.Path == "/api/policy/simulate"
+		if slots != nil && r.Method == http.MethodPost && (chat || workspace) {
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()

@@ -30,6 +30,8 @@ func TestDetects(t *testing.T) {
 		{"private key header only", "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk", []string{TypePrivateKey}},
 		{"password assign", `db_password = "hunter2hunter"`, []string{TypePassword}},
 		{"api key assign", `api_key: "q8Zx3LmP0vTn5RwB"`, []string{TypeAPIKey}},
+		{"api key in prose", "My API key is aq.8xR5Nk1Ps5Wk0M6p", []string{TypeAPIKey}},
+		{"api key spaced label", "API key: aq.8xR5Nk1Ps5Wk0M6p", []string{TypeAPIKey}},
 		{"jo id with context", "الرقم الوطني 2001234567 للموظف", []string{TypeNationalID}},
 		{"jo id english context", "National ID number: 1987654321", []string{TypeNationalID}},
 		{"jo id 9-prefix", "employee 9861012345 joined", []string{TypeNationalID}},
@@ -59,8 +61,10 @@ func TestNoFalsePositives(t *testing.T) {
 		`token := os.Getenv("API_TOKEN")`,
 		`password = os.environ["DB_PASSWORD"]`,
 		`api_key = "YOUR_API_KEY_HERE"`,
+		"My API key is required to sign in.",
 		"The meeting is at 10:30 on 2026-11-16 in Hall F.",
 		"Order 12345 shipped, total 1999 JOD.",
+		"Order number 07900000001234 shipped today.",
 		"timestamp 1700000000 is a unix time",
 		"version 1.24.7 released",
 		"call me at 12345",
@@ -69,6 +73,31 @@ func TestNoFalsePositives(t *testing.T) {
 	for _, in := range clean {
 		if fs := e.Scan(in); len(fs) != 0 {
 			t.Errorf("Scan(%q) = %v, want no findings", in, types(fs))
+		}
+	}
+}
+
+func TestLabeledPhoneRedactsFullNumber(t *testing.T) {
+	engine := New()
+	cases := []struct {
+		prompt string
+		number string
+	}{
+		{"MY NUMBER IS 07900000001234", "07900000001234"},
+		{"رقمي هو ٠٧٩٠٠٠٠٠٠٠١٢٣٤", "٠٧٩٠٠٠٠٠٠٠١٢٣٤"},
+		{"Mobile no. (020) 7946-0958.", "(020) 7946-0958"},
+		{"Phone: +962 79 000 1234", "+962 79 000 1234"},
+		{"Phone: +962\u00a079\u00a0000\u00a01234", "+962\u00a079\u00a0000\u00a01234"},
+		{"ＰＨＯＮＥ：0790000000123", "0790000000123"},
+		{"Mobile number:\n0790000000123", "0790000000123"},
+		{"Reach me at 0790000000123", "0790000000123"},
+		{"WhatsApp me at 0790000000123", "0790000000123"},
+		{"رقم الواتساب: ٠٧٩٠٠٠٠٠٠٠١٢٣", "٠٧٩٠٠٠٠٠٠٠١٢٣"},
+	}
+	for _, tc := range cases {
+		findings := engine.Scan(tc.prompt)
+		if len(findings) != 1 || findings[0].Type != TypePhone || findings[0].Value != tc.number {
+			t.Errorf("Scan(%q) = %+v, want one PHONE spanning %q", tc.prompt, findings, tc.number)
 		}
 	}
 }

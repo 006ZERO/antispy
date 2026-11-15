@@ -29,6 +29,8 @@ func main() {
 		Addr:              cfg.Listen,
 		Handler:           gateway.New(cfg, lg).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("Anti-Spy listening on %s  cloud=%s  local=%s (%s)", cfg.Listen, cfg.CloudBaseURL, cfg.LocalBaseURL, cfg.LocalModel)
 	address := cfg.Listen

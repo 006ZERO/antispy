@@ -13,11 +13,16 @@ import (
 
 func TestPilotSeparatesOperatorAndClientCredentials(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Antispy-Client-Token") != "" || r.Header.Get("Authorization") != "Bearer provider-key" {
+		authorization := r.Header.Get("Authorization")
+		if r.Header.Get("X-Antispy-Client-Token") != "" || (authorization != "" && authorization != "Bearer provider-key") {
 			t.Error("unexpected upstream authentication headers")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+		if authorization == "Bearer provider-key" {
+			io.WriteString(w, `{"choices":[{"message":{"content":"provider credential received"}}]}`)
+		} else {
+			io.WriteString(w, `{"choices":[{"message":{"content":"no provider credential"}}]}`)
+		}
 	}))
 	defer upstream.Close()
 	cfg := DefaultConfig()
@@ -38,6 +43,7 @@ func TestPilotSeparatesOperatorAndClientCredentials(t *testing.T) {
 		{"POST", "/api/reset", "", "test-operator", "reset", 200},
 		{"POST", "/v1/chat/completions", "", "test-operator", "", 401},
 		{"POST", "/v1/chat/completions", "test-client", "", "", 200},
+		{"POST", "/v1/chat/completions", "test-client", "test-operator", "", 200},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.method+" "+tc.path+" "+tc.client+" "+tc.operator+" "+tc.reset, func(t *testing.T) {
@@ -54,6 +60,15 @@ func TestPilotSeparatesOperatorAndClientCredentials(t *testing.T) {
 			handler.ServeHTTP(rec, req)
 			if rec.Code != tc.status {
 				t.Fatalf("HTTP %d, want %d", rec.Code, tc.status)
+			}
+			if tc.path == "/v1/chat/completions" && tc.status == 200 {
+				expected := "provider credential received"
+				if tc.operator != "" {
+					expected = "no provider credential"
+				}
+				if got := reply(t, rec); got != expected {
+					t.Errorf("upstream reply %q, want %q", got, expected)
+				}
 			}
 		})
 	}

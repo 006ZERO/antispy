@@ -3,8 +3,11 @@
 services:
   antispy:
     build: .
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     environment:
+      ANTISPY_LISTEN: "0.0.0.0:8080"
+      ANTISPY_CLIENT_TOKEN: "${ANTISPY_CLIENT_TOKEN:?Set a client token}"
+      ANTISPY_OPERATOR_TOKEN: "${ANTISPY_OPERATOR_TOKEN:?Set a distinct operator token}"
       ANTISPY_CLOUD_URL: https://api.openai.com/v1
       ANTISPY_LOCAL_URL: http://ollama:11434/v1
       ANTISPY_LOCAL_MODEL: qwen2.5:7b

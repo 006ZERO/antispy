@@ -22,6 +22,12 @@ Run `scripts/showcase.sh` on the demo laptop with Ollama and `qwen2.5:7b` ready.
 
 Use **Clean question** and **Company code name** as Q&A examples. For a recovery example, send the **API key fixture**, then click **Edit and retry**. Show the placeholder in the editor and point out that the receiver count stays flat until you press **Send**. With `scripts/showcase.sh --offline`, label both models as simulated.
 
+## Private file comparison
+
+Open **File analysis** beside the simulated receiver and reset the receiver. Click **Try sample comparison**. Show the net increase of 700.000 and how Engineering contributed 850.000 of the change while Support decreased by 250.000. Open Engineering’s source rows and show that the receiver count is still zero.
+
+For Q&A, select Engineering and review the draft. It uses the label **Department 1** and the two totals. **Open draft in chat** prepares the editor, and **Send** applies the normal policy. In **Policy sandbox**, load the synthetic samples to compare the current phone rule with a proposed block.
+
 ## Results and Q&A
 
 - **What has been tested?** All 11 offline end-to-end checks passed, including two runs of the showcase. The six-case team smoke set exposed 0 of 7 listed protected values at the receiver. The two Arabic or mixed-digit cases exposed 0 of 3. The local model was simulated in these runs.

@@ -24,7 +24,8 @@ var secretPatterns = []struct {
 }
 
 // key = value style assignments: api_key="...", password: hunter2, ...
-var reAssign = regexp.MustCompile(`(?i)(?:api[_\-]?key|apikey|secret|token|passwd|password|pwd|access[_\-]?key|auth)[\w\-]*["']?\s*[:=]\s*["']?([^\s"'<>,;]{6,})`)
+var reAssign = regexp.MustCompile(`(?i)(?:api[ _\-]?key|apikey|secret|token|passwd|password|pwd|access[_\-]?key|auth)[\w\-]*["']?\s*[:=]\s*["']?([^\s"'<>,;]{6,})`)
+var reKeyPhrase = regexp.MustCompile(`(?i)\b(?:my|our)[ \t]+(?:api[ _-]?key|access[ _-]?token|client[ _-]?secret)[ \t]+(?:is[ \t]+)?["']?([^\s"'<>,;]{8,})`)
 var reAPIKeyPlaceholder = regexp.MustCompile(`^\[API_KEY_[1-9][0-9]*\][.!?)]*$`)
 
 // long opaque tokens with no keyword in front of them
@@ -38,7 +39,7 @@ func scanSecrets(text string) []Finding {
 		out = append(out, findAll(text, p.re, p.typ, p.prio, nil)...)
 	}
 
-	for _, m := range reAssign.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range append(reAssign.FindAllStringSubmatchIndex(text, -1), reKeyPhrase.FindAllStringSubmatchIndex(text, -1)...) {
 		keyPart := strings.ToLower(text[m[0]:m[2]])
 		vs, ve := m[2], m[3]
 		val := text[vs:ve]

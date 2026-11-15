@@ -102,7 +102,13 @@ code=$'Why is this slow?\nfunc total(items []Item) float64 {\n    sum := 0.0\n  
 case_ 'clean question' ALLOW cloud false 'Explain how goroutines work in Go.'
 case_ 'phone, email and ID' REDACT cloud false 'Call 0791234567 or example@example.jo about ID 9861012345.' \
   '[PHONE_1]=0791234567' '[EMAIL_1]=example@example.jo' '[JO_NATIONAL_ID_1]=9861012345'
+case_ 'explicit phone label with extra digits' REDACT cloud true 'MY NUMBER IS 07900000001234' \
+  '[PHONE_1]=07900000001234'
+case_ 'Arabic WhatsApp label' REDACT cloud false 'رقم الواتساب: ٠٧٩٠٠٠٠٠٠٠١٢٣' \
+  '[PHONE_1]=٠٧٩٠٠٠٠٠٠٠١٢٣'
+case_ 'order number resembling a phone' ALLOW cloud false 'Order number 0790000000123 shipped.'
 case_ 'API key' BLOCK none false 'Why does AWS reject AKIAIOSFODNN7EXAMPLE?'
+case_ 'API key in a sentence' BLOCK none true 'My API key is aq.8xR5Nk1Ps5Wk0M6p'
 case_ 'pasted source code' ROUTE_LOCAL local false "$code"
 case_ 'company code name and internal URL' REDACT cloud false 'Summarise the status of Falcon-X, see https://wiki.corp.example.com/falcon' \
   '[PROJECT_NAME_1]=Falcon-X' '[INTERNAL_URL_1]=https://wiki.corp.example.com/falcon'

@@ -5,13 +5,13 @@
 package gateway
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"sort"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gju-team/antispy/internal/audit"
+	"github.com/gju-team/antispy/internal/demosession"
 	"github.com/gju-team/antispy/internal/detect"
 	"github.com/gju-team/antispy/internal/docclass"
 	"github.com/gju-team/antispy/internal/outscan"
@@ -29,16 +30,17 @@ import (
 )
 
 type Gateway struct {
-	cfg    Config
-	det    *detect.Engine
-	pol    policy.Policy
-	out    *outscan.Scanner // nil when output scanning is disabled
-	log    *audit.Log
-	client *http.Client
-	sem    *semantic.Tier // nil when the semantic tier is off
-	semErr policy.Action  // what to do when the semantic tier fails: ALLOW | ROUTE_LOCAL | BLOCK
-	cls    *docclass.Tier // nil when the document classifier is off
-	clsErr policy.Action
+	cfg      Config
+	det      *detect.Engine
+	pol      policy.Policy
+	out      *outscan.Scanner // nil when output scanning is disabled
+	log      *audit.Log
+	demoLogs demosession.Store[*audit.Log]
+	client   *http.Client
+	sem      *semantic.Tier // nil when the semantic tier is off
+	semErr   policy.Action  // what to do when the semantic tier fails: ALLOW | ROUTE_LOCAL | BLOCK
+	cls      *docclass.Tier // nil when the document classifier is off
+	clsErr   policy.Action
 }
 
 func New(cfg Config, log *audit.Log) *Gateway {
@@ -58,12 +60,10 @@ func New(cfg Config, log *audit.Log) *Gateway {
 		panic("antispy: invalid detection config: " + err.Error())
 	}
 	pol.FlagTypes = det.FlagTypes()
-	g := &Gateway{cfg: cfg, det: det, pol: pol, out: outscan.New(det, outPol), log: log, client: &http.Client{}, semErr: policy.Allow}
-	var detectionClient *http.Client
-	if cfg.StrictText {
-		g.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		detectionClient = g.client
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+	g := &Gateway{cfg: cfg, det: det, pol: pol, out: outscan.New(det, outPol), log: log, client: client, semErr: policy.Allow}
 	if sc := cfg.Semantic; sc != nil && sc.Enabled {
 		base, model := sc.BaseURL, sc.Model
 		if base == "" {
@@ -74,7 +74,7 @@ func New(cfg Config, log *audit.Log) *Gateway {
 		}
 		if base != "" {
 			g.sem = semantic.New(semantic.Config{BaseURL: base, Model: model,
-				Timeout: time.Duration(sc.TimeoutMS) * time.Millisecond, MinLen: sc.MinLen, Client: detectionClient, RequireEntities: cfg.StrictText})
+				Timeout: time.Duration(sc.TimeoutMS) * time.Millisecond, MinLen: sc.MinLen, Client: client, RequireEntities: cfg.StrictText})
 		}
 		if sc.OnError != "" {
 			g.semErr = sc.OnError
@@ -90,7 +90,7 @@ func New(cfg Config, log *audit.Log) *Gateway {
 		}
 		if base != "" {
 			g.cls = docclass.New(docclass.Config{BaseURL: base, Model: model,
-				Timeout: time.Duration(cc.TimeoutMS) * time.Millisecond, MinLen: cc.MinLen, Client: detectionClient})
+				Timeout: time.Duration(cc.TimeoutMS) * time.Millisecond, MinLen: cc.MinLen, Client: client})
 		}
 		g.clsErr = policy.Allow
 		if cc.OnError != "" {
@@ -160,12 +160,36 @@ func shortErr(err error) string {
 	return s
 }
 
+func (g *Gateway) requestLog(r *http.Request) *audit.Log {
+	if !g.cfg.PublicDemo {
+		return g.log
+	}
+	newLog := func() *audit.Log {
+		log, _ := audit.NewWithLimit("", 100)
+		return log
+	}
+	id := r.Header.Get(demosession.Header)
+	if !demosession.Valid(id) {
+		return newLog()
+	}
+	return g.demoLogs.Get(id, newLog)
+}
+
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat/completions", g.chat)
 	mux.HandleFunc("POST /api/scan", g.scan)
-	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, g.log.Recent(100)) })
-	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, g.log.Stats()) })
+	mux.HandleFunc("POST /api/payroll/compare", g.comparePayroll)
+	mux.HandleFunc("POST /api/policy/simulate", g.simulatePolicy)
+	mux.HandleFunc("GET /api/policy/types", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, g.policyTypes())
+	})
+	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, g.requestLog(r).Recent(100))
+	})
+	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, g.requestLog(r).Stats())
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
 	// Only the machine itself may reset the counters, so people on the network cannot.
 	mux.HandleFunc("POST /api/reset", func(w http.ResponseWriter, r *http.Request) {
@@ -174,17 +198,27 @@ func (g *Gateway) Handler() http.Handler {
 			writeErr(w, 403, "forbidden", "counters can only be reset from the machine running Anti-Spy")
 			return
 		}
-		g.log.Reset()
+		g.requestLog(r).Reset()
 		writeJSON(w, 200, map[string]string{"status": "reset"})
 	})
-	mux.HandleFunc("GET /chat", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(web.Chat)
-	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(web.Index)
-	})
+	for _, page := range []struct {
+		path, contentType string
+		content           []byte
+	}{
+		{"GET /{$}", "text/html; charset=utf-8", web.Workspace},
+		{"GET /chat", "text/html; charset=utf-8", web.Workspace},
+		{"GET /views/dashboard", "text/html; charset=utf-8", web.Index},
+		{"GET /views/chat", "text/html; charset=utf-8", web.Chat},
+		{"GET /analysis", "text/html; charset=utf-8", web.Analysis},
+		{"GET /policy", "text/html; charset=utf-8", web.Policy},
+		{"GET /assets/console.css", "text/css; charset=utf-8", web.ConsoleCSS},
+		{"GET /assets/console.js", "text/javascript; charset=utf-8", web.ConsoleJS},
+	} {
+		mux.HandleFunc(page.path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", page.contentType)
+			w.Write(page.content)
+		})
+	}
 	return g.guard(mux)
 }
 
@@ -233,7 +267,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.requestLimit(8<<20)))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) && (g.cfg.StrictText || g.cfg.MaxRequestBytes > 0) {
+		if errors.As(err, &tooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request exceeds the configured size limit.")
 			return
 		}
@@ -245,18 +279,15 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid_request", "body is not valid JSON")
 		return
 	}
-	oversized := false
-	if g.cfg.StrictText {
-		var valid bool
-		oversized, valid = strictTextRequest(req)
-		if !valid {
-			w.Header().Set("X-Antispy-Action", string(policy.Block))
-			w.Header().Set("X-Antispy-Route", "none")
-			writeErr(w, 400, "unsupported_request", "Strict text mode accepts text-only chat messages and supported generation options.")
-			return
-		}
+	oversized, valid := strictTextRequest(req)
+	if !valid {
+		w.Header().Set("X-Antispy-Action", string(policy.Block))
+		w.Header().Set("X-Antispy-Route", "none")
+		writeErr(w, 400, "unsupported_request", "Anti-Spy accepts text-only chat messages and supported generation options.")
+		return
 	}
 	stream, _ := req["stream"].(bool)
+	requestLog := g.requestLog(r)
 	user := r.Header.Get("X-Antispy-User")
 	if user == "" || g.cfg.StrictText || g.cfg.ClientToken != "" {
 		user = "anonymous"
@@ -374,7 +405,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		ev.Route, ev.Status = "none", 400
 		h.Set("X-Antispy-Route", "none")
 		ev.TotalMillis = time.Since(t0).Milliseconds()
-		g.log.Add(ev)
+		requestLog.Add(ev)
 		message := "Request blocked by Anti-Spy policy: it contains " + entitySummary(counts) + ". Remove the sensitive data and retry."
 		if total == 0 && g.cfg.StrictText {
 			message = "Request blocked because Anti-Spy could not complete the required local checks."
@@ -417,74 +448,100 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 
 	// 4. forward
 	out, _ := json.Marshal(req)
-	ureq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	// Bound writes too, including streams whose client stops reading.
+	controller := http.NewResponseController(w)
+	deadline, _ := ctx.Deadline()
+	if controller.SetWriteDeadline(deadline.Add(time.Second)) == nil {
+		defer controller.SetWriteDeadline(time.Time{})
+	}
+	ureq, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		strings.TrimRight(base, "/")+"/chat/completions", bytes.NewReader(out))
 	if err != nil {
 		writeErr(w, 502, "upstream_error", "bad upstream URL")
 		return
 	}
 	ureq.Header.Set("Content-Type", "application/json")
-	if route == "cloud" { // never send the user's cloud key to the local server
-		if a := r.Header.Get("Authorization"); a != "" {
+	if route == "cloud" {
+		if id := r.Header.Get(demosession.Header); g.cfg.PublicDemo && base == demosession.CloudURL && demosession.Valid(id) {
+			ureq.Header.Set(demosession.Header, id)
+		}
+		// Browser requests can carry the operator's Basic credentials.
+		if a := r.Header.Get("Authorization"); strings.EqualFold(strings.SplitN(a, " ", 2)[0], "Bearer") {
 			ureq.Header.Set("Authorization", a)
 		}
 	}
+	fail := func(status int, message string) {
+		ev.Status, ev.TotalMillis = status, time.Since(t0).Milliseconds()
+		requestLog.Add(ev)
+		writeErr(w, status, "upstream_error", message)
+	}
 	resp, err := g.client.Do(ureq)
 	if err != nil {
-		ev.Status, ev.TotalMillis = 502, time.Since(t0).Milliseconds()
-		g.log.Add(ev)
-		writeErr(w, 502, "upstream_error", "cannot reach "+route+" model server")
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			fail(504, "Model server timed out.")
+		} else {
+			fail(502, "Cannot reach "+route+" model server.")
+		}
 		return
 	}
 	defer resp.Body.Close()
-	if g.cfg.StrictText && resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		ev.Status, ev.TotalMillis = 502, time.Since(t0).Milliseconds()
-		g.log.Add(ev)
-		writeErr(w, 502, "upstream_error", "Upstream redirects are disabled in strict text mode.")
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		fail(502, "Upstream redirects are disabled.")
+		return
+	}
+	if resp.StatusCode != http.StatusOK {
+		fail(502, "Model server returned an unsuccessful response.")
 		return
 	}
 	ev.Status = resp.StatusCode
 
-	// 5. reply: output-scan FIRST, restore placeholders SECOND.
-	// Only cloud replies are scanned: a local reply may legitimately echo the
-	// user's own pasted secret, and it never left the network anyway.
+	// Cloud reply scanning precedes placeholder restoration.
 	sc := g.out
 	if route != "cloud" {
 		sc = nil
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		ev.OutEntities, ev.OutAction = relaySSE(w, resp, v, sc)
+	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if contentType == "text/event-stream" {
+		ev.OutEntities, ev.OutAction, ev.Status = relaySSE(w, resp.Body, v, sc)
 	} else {
-		body, _ := io.ReadAll(resp.Body)
-		s := string(body)
-		if sc != nil && resp.StatusCode == http.StatusOK {
-			s, ev.OutEntities, ev.OutAction = scanReplyJSON(s, sc)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxReplyBytes+1))
+		if err != nil || len(body) > maxReplyBytes {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				fail(504, "Model server timed out.")
+			} else {
+				fail(502, "Model response could not be read within the reply limit.")
+			}
+			return
+		}
+		obj, ok := parseTextReply(body, false)
+		if !ok {
+			fail(502, "Model server returned an unsupported text reply.")
+			return
+		}
+		if sc != nil {
+			ev.OutEntities, ev.OutAction = scanReplyJSON(obj, sc)
 			if ev.OutAction != "" {
 				h.Set("X-Antispy-Out-Action", ev.OutAction)
 			}
 		}
 		if v != nil {
-			s = v.RestoreJSON(s)
+			for _, choice := range obj["choices"].([]any) {
+				message := choice.(map[string]any)["message"].(map[string]any)
+				message["content"] = v.Restore(message["content"].(string))
+			}
 		}
-		ct := resp.Header.Get("Content-Type")
-		if ct == "" {
-			ct = "application/json"
-		}
-		h.Set("Content-Type", ct)
-		w.WriteHeader(resp.StatusCode)
-		io.WriteString(w, s)
+		h.Set("Content-Type", "application/json")
+		h.Set("X-Content-Type-Options", "nosniff")
+		writeJSON(w, http.StatusOK, obj)
 	}
 	ev.TotalMillis = time.Since(t0).Milliseconds()
-	g.log.Add(ev)
+	requestLog.Add(ev)
 }
 
-// scanReplyJSON scans choices[].message.content of a non-streaming reply.
-// It returns the body untouched (byte for byte) when nothing needed doing.
-func scanReplyJSON(body string, sc *outscan.Scanner) (string, map[string]int, string) {
-	var obj map[string]any
-	if json.Unmarshal([]byte(body), &obj) != nil {
-		return body, nil, ""
-	}
+// scanReplyJSON scans the validated message content in place.
+func scanReplyJSON(obj map[string]any, sc *outscan.Scanner) (map[string]int, string) {
 	var counts map[string]int
 	action := ""
 	choices, _ := obj["choices"].([]any)
@@ -509,14 +566,7 @@ func scanReplyJSON(body string, sc *outscan.Scanner) (string, map[string]int, st
 			}
 		}
 	}
-	if action == "" {
-		return body, counts, ""
-	}
-	b, err := json.Marshal(obj)
-	if err != nil {
-		return body, counts, ""
-	}
-	return string(b), counts, action
+	return counts, action
 }
 
 // ---------- streaming ----------
@@ -590,13 +640,8 @@ func (rl *relay) block(idx int, typ string) {
 	rl.flush()
 }
 
-// rewrite processes one SSE data payload. It returns blocked=true when the
-// stream was terminated.
-func (rl *relay) rewrite(payload, orig string) (line string, blocked, drop bool) {
-	var obj map[string]any
-	if json.Unmarshal([]byte(payload), &obj) != nil {
-		return orig, false, false
-	}
+// rewrite processes the validated text choices in one SSE event.
+func (rl *relay) rewrite(obj map[string]any) (blocked, drop bool) {
 	choices, _ := obj["choices"].([]any)
 	changed, keep := false, false
 	for _, c := range choices {
@@ -621,7 +666,7 @@ func (rl *relay) rewrite(payload, orig string) (line string, blocked, drop bool)
 			rl.counts = merge(rl.counts, res.Counts)
 			if res.Blocked {
 				rl.block(idx, res.BlockedType)
-				return "", true, false
+				return true, false
 			}
 			text = t
 		}
@@ -630,7 +675,7 @@ func (rl *relay) rewrite(payload, orig string) (line string, blocked, drop bool)
 			rl.counts = merge(rl.counts, res.Counts)
 			if res.Blocked {
 				rl.block(idx, res.BlockedType)
-				return "", true, false
+				return true, false
 			}
 			text += t
 		}
@@ -641,23 +686,13 @@ func (rl *relay) rewrite(payload, orig string) (line string, blocked, drop bool)
 		if hasContent || text != "" {
 			delta["content"] = text
 		}
-		// an event is worth sending if it carries text, ends the choice, or has other fields (role, tool calls)
-		if text != "" || finishing || len(delta) > 1 {
+		// an event is worth sending if it carries text, ends the choice, or carries a role
+		if text != "" || finishing || delta["role"] != nil {
 			keep = true
 		}
 		changed = true
 	}
-	if !changed {
-		return orig, false, false
-	}
-	if !keep { // everything in it is being held back by the scanner: send nothing yet
-		return "", false, true
-	}
-	b, err := json.Marshal(obj)
-	if err != nil {
-		return orig, false, false
-	}
-	return "data: " + string(b), false, false
+	return false, changed && !keep
 }
 
 // finishAll releases whatever is still held back. It returns true if that
@@ -684,70 +719,29 @@ func (rl *relay) finishAll() bool {
 	return false
 }
 
-// relaySSE streams the upstream reply to the client: output scan, then restore,
-// correct even when secrets or placeholders are split across events.
-func relaySSE(w http.ResponseWriter, resp *http.Response, v *vault.Vault, sc *outscan.Scanner) (map[string]int, string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache")
-	w.WriteHeader(resp.StatusCode)
-	fl, _ := w.(http.Flusher)
-	rl := &relay{w: w, v: v, sc: sc, states: map[int]*chState{}}
-	rl.flush = func() {
-		if fl != nil {
-			fl.Flush()
-		}
-	}
-
-	done, skipBlank := false, false
-	scn := bufio.NewScanner(resp.Body)
-	scn.Buffer(make([]byte, 0, 64*1024), 4<<20)
-	for scn.Scan() {
-		line := scn.Text()
-		if skipBlank && line == "" { // separator of an event we dropped
-			skipBlank = false
-			continue
-		}
-		if (v != nil || sc != nil) && strings.HasPrefix(line, "data:") {
-			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if payload == "[DONE]" {
-				if rl.finishAll() {
-					return rl.counts, rl.action
-				}
-				done = true
-			} else {
-				var blocked, drop bool
-				if line, blocked, drop = rl.rewrite(payload, line); blocked {
-					return rl.counts, rl.action
-				} else if drop {
-					skipBlank = true
-					continue
-				}
-			}
-		}
-		fmt.Fprintf(w, "%s\n", line)
-		if line == "" {
-			rl.flush()
-		}
-	}
-	if !done && rl.finishAll() {
-		return rl.counts, rl.action
-	}
-	rl.flush()
-	if rl.action == "" && len(rl.counts) > 0 {
-		rl.action = "REDACT"
-	}
-	return rl.counts, rl.action
-}
-
 // scan powers the dashboard playground: it shows the decision and a redacted
 // preview for a piece of text without contacting any model.
 func (g *Gateway) scan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, g.requestLimit(1<<20))).Decode(&in); err != nil {
-		writeErr(w, 400, "invalid_request", "expected {\"text\": \"...\"}")
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, g.requestLimit(1<<20)))
+	err := decoder.Decode(&in)
+	if err == nil {
+		err = decoder.Decode(new(any))
+		if err == nil {
+			err = errors.New("unexpected second JSON value")
+		} else if errors.Is(err, io.EOF) {
+			err = nil
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeErr(w, 413, "request_too_large", "Request exceeds the configured size limit.")
+		} else {
+			writeErr(w, 400, "invalid_request", "Expected one JSON object containing text.")
+		}
 		return
 	}
 	t0 := time.Now()
