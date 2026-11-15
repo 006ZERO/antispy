@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Spy Dashboard</title>
+<base target="_top">
+<style>
+:root {
+  color-scheme: dark;
+  --canvas:#1c1c1e; --panel:#2a2a2c; --inset:#373739; --line:#414144;
+  --ink:#f8f8fa; --muted:#aaaab3; --blue:#59b4ff; --cyan:#66d7f8; --violet:#aaa1ff; --rose:#ff9fac;
+  font: 15px/1.45 Inter, system-ui, sans-serif;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; color:var(--ink); background:var(--canvas); }
+body::before { content:""; display:block; height:5px; background:linear-gradient(100deg,#282338,#282335 48%,#352424); border-bottom:1px solid #39323b; }
+h1, h2, p, dl, dd { margin:0; }
+h1 { font-size:clamp(1.8rem,3vw,2.35rem); line-height:1.16; letter-spacing:-.045em; }
+h2 { font-size:1.47rem; letter-spacing:-.035em; line-height:1.2; }
+a { color:var(--blue); }
+button,select,textarea { font:inherit; color:inherit; }
+button,summary,select { cursor:pointer; }
+button:disabled { opacity:.55; cursor:wait; }
+:focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
+.muted { color:var(--muted); }
+.small,.label { font-size:.85rem; }
+.label { color:var(--muted); font-weight:550; }
+.top { height:73px; padding:20px 20px 0; }
+.workspace { position:relative; display:inline-block; z-index:2; }
+.workspace summary,.pill { display:inline-block; list-style:none; padding:8px 14px; border:0; border-radius:99px; background:#2e2e30; color:var(--muted); font-size:.86rem; text-decoration:none; }
+summary::-webkit-details-marker { display:none; }
+.workspace summary:hover,.pill:hover { color:var(--ink); background:#39393b; }
+.workspace nav { position:absolute; top:calc(100% + 8px); left:0; min-width:164px; padding:6px; border-radius:10px; background:var(--inset); box-shadow:0 10px 28px #0006; }
+.workspace nav a { display:block; padding:8px 10px; border-radius:6px; color:var(--ink); text-decoration:none; }
+.workspace nav a:hover { background:var(--line); }
+.back { position:fixed; top:50%; left:20px; transform:translateY(-50%); display:flex; align-items:center; gap:8px; color:var(--muted); font-size:.86rem; text-decoration:none; }
+.back:hover { color:var(--ink); }
+.circle { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:#2e2e30; }
+.circle::before { content:""; width:6px; height:6px; border-left:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateX(2px) rotate(45deg); }
+.shell { margin:4px 24px 24px 112px; display:grid; grid-template-columns:minmax(185px,270px) minmax(0,1fr); gap:24px; }
+.filters { min-width:0; padding-top:9px; }
+.filter-group { margin-top:24px; }
+.filter-group > .label { display:block; margin:0 4px 8px; }
+.box { background:var(--panel); border-radius:12px; }
+.decisions { overflow:hidden; }
+.decision { width:100%; border:0; border-radius:0; border-bottom:1px solid var(--line); background:transparent; padding:12px 16px; display:grid; gap:2px 8px; grid-template-columns:minmax(0,1fr) auto; text-align:left; }
+.decision:last-child { border-bottom:0; }
+.decision:hover { background:#343437; }
+.decision[aria-pressed="true"] { background:#303034; }
+.decision .count { grid-column:1; color:var(--muted); font-size:.81rem; }
+.decision .tick { grid-row:1 / span 2; grid-column:2; align-self:center; color:var(--blue); visibility:hidden; }
+.decision[aria-pressed="true"] .tick { visibility:visible; }
+.controls { padding:13px 16px; }
+.controls label { display:grid; gap:5px; }
+.controls label + label { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+select,textarea { width:100%; min-width:0; padding:7px 9px; background:var(--inset); border:1px solid #505054; border-radius:7px; }
+textarea { resize:vertical; min-height:88px; }
+.content { min-width:0; }
+.page-head { display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:20px; }
+.subtitle { margin-top:5px; color:var(--muted); }
+.switch { display:flex; width:min(250px,100%); padding:2px; gap:2px; background:#303032; border-radius:9px; }
+.switch button { flex:1; padding:6px 8px; border:0; background:transparent; border-radius:7px; font-size:.86rem; }
+.switch button[aria-pressed="true"] { background:#626265; }
+.switch button:hover:not([aria-pressed="true"]) { background:#404044; }
+.panels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.column { min-width:0; display:flex; flex-direction:column; }
+.column-head { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin:0 4px 8px; min-height:19px; }
+.legend { display:flex; flex-wrap:wrap; gap:10px; }
+.legend span::before,.live::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; background:var(--mark,var(--blue)); }
+.blue { --mark:#168eff; } .cyan { --mark:#66d7f8; } .violet { --mark:#7770ff; }
+.list,.inspector { min-height:max(400px,calc(100dvh - 210px)); }
+.list { max-height:max(400px,calc(100dvh - 210px)); overflow:auto; }
+.request { width:100%; padding:11px 16px; display:grid; grid-template-columns:20px minmax(0,1fr) auto; column-gap:12px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; text-align:left; }
+.request:last-child { border-bottom:0; }
+.request:hover { background:#333336; }
+.request[aria-pressed="true"] { background:#243a50; }
+.request:focus-visible,.decision:focus-visible { outline-offset:-3px; }
+.rank { color:var(--muted); align-self:center; grid-row:1 / span 2; }
+.req-meta { grid-column:2; color:var(--muted); font-size:.81rem; overflow-wrap:anywhere; }
+.req-count { grid-column:3; grid-row:1; font-variant-numeric:tabular-nums; font-weight:650; }
+.track { display:flex; height:4px; border-radius:99px; overflow:hidden; background:#ffffff18; }
+.track > span { background:var(--mark,var(--blue)); width:var(--share); }
+.request .track { grid-column:2 / -1; margin-top:8px; }
+.inspector { padding:21px 20px; }
+.detail-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:5px 10px; margin:0 0 18px; }
+.detail-head p { margin-top:6px; }
+.tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.tile { padding:10px 12px; background:var(--inset); border-radius:9px; overflow-wrap:anywhere; }
+.tile b { display:block; font-size:1.28rem; margin-top:3px; color:var(--blue); font-variant-numeric:tabular-nums; }
+.tile:nth-child(3n+2) b { color:var(--cyan); }
+.tile:nth-child(3n) b { color:var(--violet); }
+.detail-group { margin-top:22px; }
+.detail-group h3 { margin:0 0 8px; }
+.kv { padding:0 14px; border-radius:9px; background:var(--inset); }
+.kv div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:10px; padding:11px 0; }
+.kv div + div { border-top:1px solid #49494b; }
+.kv dd { text-align:right; overflow-wrap:anywhere; }
+.note { overflow-wrap:anywhere; }
+.empty { padding:28px 20px; }
+.empty h2 { margin-bottom:8px; }
+.empty .pill { margin-top:16px; }
+.meter { padding:13px 16px; }
+.meter + .meter { border-top:1px solid var(--line); }
+.meter > div:first-child { display:flex; justify-content:space-between; gap:8px; margin-bottom:7px; }
+.meter span { overflow-wrap:anywhere; }
+.live { --mark:#91d7b0; }
+.error { color:var(--rose); }
+#quick-scan label { display:grid; gap:6px; }
+#quick-scan button { color:var(--ink); margin:8px 4px 0 0; }
+#result { margin-top:8px; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; padding:10px; border-radius:7px; background:var(--canvas); }
+@media (max-width:1350px) { .shell { grid-template-columns:minmax(185px,230px) minmax(0,1fr); gap:18px; } .panels { gap:14px; } }
+@media (max-width:1120px) { .back { position:absolute; inset:25px 20px auto auto; transform:none; } .shell { margin-left:24px; } }
+@media (max-width:950px) { .panels { grid-template-columns:minmax(0,1fr); } .list,.inspector { min-height:0; } .list { max-height:420px; overflow:auto; } }
+@media (max-width:620px) {
+  .top { height:66px; padding-inline:16px; } .back { right:16px; } .shell { margin:0 16px 20px; display:flex; flex-direction:column; gap:16px; }
+  .filters { padding:0; } .filter-group { margin-top:12px; } .filters h2 { font-size:1.15rem; }
+  .decisions { display:flex; flex-wrap:wrap; gap:4px; padding:4px; }
+  .decision { flex:1 0 auto; width:auto; border:0; border-radius:7px; padding:6px 8px; font-size:.85rem; }
+  .decision .tick { display:none; } .controls { display:flex; gap:10px; } .controls label { flex:1; min-width:0; }
+  .controls label + label { margin:0; padding:0; border:0; } .inspector { padding:16px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <details class="workspace">
+    <summary>Workspace</summary>
+    <nav aria-label="Anti-Spy workspace"><a href="/analysis">File analysis</a><a href="/policy">Policy sandbox</a></nav>
+  </details>
+  <a class="back" href="/chat"><span class="circle" aria-hidden="true"></span>Chat</a>
+</header>
+<main class="shell">
+  <aside class="filters" aria-labelledby="filters-title">
+    <h2 id="filters-title">Filters</h2>
+    <div class="filter-group">
+      <p class="label" id="decision-label">Recent decisions</p>
+      <div class="box decisions" id="decisions" role="group" aria-labelledby="decision-label"></div>
+    </div>
+    <div class="filter-group">
+      <p class="label">Activity settings</p>
+      <div class="box controls">
+        <label><span class="label">Route</span><select id="route"><option value="">Any route</option><option value="cloud">Cloud</option><option value="local">Local model</option><option value="none">No model</option></select></label>
+        <label><span class="label">Sort by</span><select id="sort"><option value="time">Newest first</option><option value="findings">Most findings</option><option value="duration">Slowest first</option></select></label>
+      </div>
+    </div>
+    <details class="filter-group">
+      <summary class="pill">Quick scan</summary>
+      <form class="box controls" id="quick-scan">
+        <label><span class="label">Preview a sample prompt</span><textarea id="txt" required spellcheck="false"></textarea></label>
+        <button id="go" class="pill" type="submit">Scan</button><button id="sample" class="pill" type="button">Load sample</button>
+        <div id="result" class="small" role="status"></div>
+      </form>
+    </details>
+  </aside>
+  <div class="content">
+    <header class="page-head">
+      <div><h1>Gateway dashboard</h1><p class="subtitle"><span id="summary">Request activity</span> · <span id="status" role="status">Connecting…</span></p></div>
+      <div class="switch" role="group" aria-label="Dashboard view">
+        <button type="button" data-view="activity" aria-pressed="true">Activity</button>
+        <button type="button" data-view="overview" aria-pressed="false">Overview</button>
+      </div>
+    </header>
+    <div class="panels" id="activity">
+      <section class="column" aria-labelledby="activity-title">
+        <div class="column-head"><h2 class="label" id="activity-title">Recent requests</h2><div class="legend muted small" aria-label="Finding bar legend"><span class="blue">Prompt</span><span class="cyan">Reply</span></div></div>
+        <div id="rows" class="box list"><p class="empty muted">Waiting for activity…</p></div>
+      </section>
+      <section class="column" aria-labelledby="detail-title">
+        <div class="column-head"><h2 class="label" id="detail-title">Request details</h2></div>
+        <div id="detail" class="box inspector"><p class="muted">Select a request to see its details.</p></div>
+      </section>
+    </div>
+    <div class="panels" id="overview" hidden>
+      <section class="column" aria-labelledby="distribution-title">
+        <div class="column-head"><h2 class="label" id="distribution-title">Prompt decisions</h2></div>
+        <div class="box list" id="distribution"><p class="empty muted">Waiting for statistics…</p></div>
+      </section>
+      <section class="column" aria-labelledby="overview-title">
+        <div class="column-head"><h2 class="label" id="overview-title">Gateway totals</h2></div>
+        <div class="box inspector">
+          <div class="tiles" id="metrics"></div>
+          <div class="detail-group"><h3 class="label">Most detected types</h3><div id="types" class="box"></div></div>
+          <p id="detect-time" class="detail-group muted small"></p>
+          <button class="pill" id="reset" type="button">Reset counters</button>
+          <p id="reset-status" class="muted small" role="status"></p>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script src="/assets/console.js"></script>
+<script>
+const {get, element, json, label, entities} = ui;
+const decisions = ['', 'ALLOW', 'REDACT', 'ROUTE_LOCAL', 'BLOCK'];
+const routes = {cloud: 'Cloud', local: 'Local model', none: 'No model'};
+const decisionName = action => action ? label(action) : 'All decisions';
+const number = value => Number(value || 0).toLocaleString();
+const noun = (value, word) => number(value) + ' ' + word + (value === 1 ? '' : 's');
+const findings = counts => Object.values(counts || {}).reduce((sum, count) => sum + count, 0);
+const date = event => new Date(event.time);
+const key = event => event.time + '|' + event.action;
+let events = [], filter = '', selected = null, previousRows = '', previousStats = '', refreshing = false, loaded = false;
+
+for (const action of decisions) {
+  const button = element('button', undefined, 'decision');
+  button.type = 'button';
+  button.dataset.action = action;
+  const name = element('span', decisionName(action));
+  const count = element('span', '—', 'count');
+  const tick = element('span', '✓', 'tick');
+  tick.setAttribute('aria-hidden', 'true');
+  button.append(name, count, tick);
+  button.onclick = () => { filter = action; showView('activity'); renderRows(); };
+  get('decisions').append(button);
+}
+function showView(view) {
+  get('activity').hidden = view !== 'activity';
+  get('overview').hidden = view !== 'overview';
+  for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === view);
+}
+for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => showView(button.dataset.view);
+for (const id of ['route', 'sort']) get(id).onchange = () => { showView('activity'); renderRows(); };
+
+function bar(parts, max) {
+  const track = element('div', undefined, 'track');
+  track.setAttribute('aria-hidden', 'true');
+  for (const [color, count] of parts) {
+    const span = element('span', undefined, color);
+    span.style.setProperty('--share', (100 * count / Math.max(1, max)) + '%');
+    track.append(span);
+  }
+  return track;
+}
+function tile([name, value]) {
+  const item = element('div', undefined, 'tile');
+  item.append(element('span', name, 'label'), element('b', value));
+  return item;
+}
+function meter(name, count, max, color) {
+  const item = element('div', undefined, 'meter');
+  const heading = element('div');
+  heading.append(element('span', name), element('b', number(count)));
+  item.append(heading, bar([[color, count]], max));
+  return item;
+}
+function fields(title, pairs) {
+  const group = element('section', undefined, 'detail-group');
+  const list = element('dl', undefined, 'kv');
+  for (const [name, value] of pairs) {
+    const row = element('div');
+    row.append(element('dt', name, 'muted'), element('dd', value));
+    list.append(row);
+  }
+  group.append(element('h3', title, 'label'), list);
+  return group;
+}
+function renderStats(stats) {
+  const snapshot = JSON.stringify(stats);
+  if (snapshot === previousStats) return;
+  previousStats = snapshot;
+  get('summary').textContent = noun(stats.requests, 'request');
+  get('metrics').replaceChildren(...[
+    ['Requests', stats.requests], ['Cloud route', stats.by_route.cloud], ['Kept local', stats.by_route.local],
+    ['Blocked', stats.by_action.BLOCK], ['Prompt findings protected', stats.entities_protected],
+    ['Reply findings stopped', stats.output_threats]
+  ].map(([name, value]) => tile([name, number(value)])));
+  get('distribution').replaceChildren(...decisions.slice(1).map((action, i) =>
+    meter(label(action), stats.by_action[action] || 0, stats.requests, ['blue', 'cyan', 'violet', 'blue'][i])));
+  const types = Object.entries(stats.by_entity).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+  get('types').replaceChildren(...(types.length ? types.map(([name, count]) => meter(name, count, types[0][1], 'violet'))
+    : [element('p', 'No detections yet.', 'muted')]));
+  get('detect-time').textContent = stats.requests ? 'Average fast-rule scan · ' + number(Math.round(stats.avg_detect_us)) + ' µs' : '';
+}
+function renderDetail(event) {
+  const detail = get('detail');
+  if (!event) {
+    const heading = element('h2', 'No request selected');
+    detail.replaceChildren(heading, element('p', 'Select a request to inspect its route, findings, and timing.', 'detail-group muted'));
+    return;
+  }
+  const head = element('header', undefined, 'detail-head');
+  const title = element('div');
+  title.append(element('h2', decisionName(event.action)), element('p', date(event).toLocaleString() + ' · ' + (routes[event.route] || 'Unknown route'), 'muted small'));
+  head.append(title, element('span', 'HTTP ' + event.status, 'muted small'));
+  const tiles = element('div', undefined, 'tiles');
+  tiles.append(...[['Prompt findings', number(event.total)], ['Reply findings', number(findings(event.out_entities))],
+    ['Total time', number(event.total_ms) + ' ms']].map(tile));
+  detail.replaceChildren(head, tiles,
+    fields('Policy decision', [['Route', routes[event.route] || 'Unknown'], ['Prompt detections', entities(event.entities)],
+      ['Reply action', event.out_action ? label(event.out_action) : 'None recorded'], ['Reply detections', entities(event.out_entities)]]),
+    fields('Processing', [['Fast-rule scan', number(event.detect_us) + ' µs'],
+      ...(event.semantic_ms ? [['Local detection models', number(event.semantic_ms) + ' ms']] : []),
+      ['Request mode', event.stream ? 'Streaming' : 'Non-streaming']]));
+  if (event.reason) {
+    const section = element('section', undefined, 'detail-group');
+    section.append(element('h3', 'Policy notes', 'label'), element('p', event.reason, 'note small'));
+    detail.append(section);
+  }
+  detail.append(element('p', 'Audit metadata only. Prompt and reply text are not shown.', 'detail-group muted small'));
+}
+function renderRows() {
+  const route = get('route').value;
+  const sort = get('sort').value;
+  const totals = {};
+  for (const event of events) totals[event.action] = (totals[event.action] || 0) + 1;
+  for (const button of get('decisions').children) {
+    button.setAttribute('aria-pressed', button.dataset.action === filter);
+    button.querySelector('.count').textContent = loaded ? noun(button.dataset.action ? totals[button.dataset.action] || 0 : events.length, 'request') : '—';
+  }
+  const rows = events.filter(event => (!filter || event.action === filter) && (!route || event.route === route));
+  const count = event => (event.total || 0) + findings(event.out_entities);
+  if (sort === 'findings') rows.sort((a, b) => count(b) - count(a));
+  if (sort === 'duration') rows.sort((a, b) => b.total_ms - a.total_ms);
+  const snapshot = JSON.stringify([loaded, filter, route, sort, rows]);
+  if (snapshot === previousRows) return;
+  previousRows = snapshot;
+  const body = get('rows');
+  const hadFocus = body.contains(document.activeElement);
+  const focusKey = hadFocus ? document.activeElement.dataset.key : null;
+  if (!rows.some(event => key(event) === selected)) selected = rows.length ? key(rows[0]) : null;
+  const max = Math.max(1, ...rows.map(count));
+  body.replaceChildren();
+  if (!rows.length) {
+    const empty = element('div', undefined, 'empty');
+    empty.append(element('h2', !loaded ? 'Activity unavailable' : filter || route ? 'No matching requests' : 'No requests yet'),
+      element('p', !loaded ? 'The dashboard is waiting for data from the gateway.' : filter || route
+        ? 'Try changing the decision or route filter.' : 'Send a message in Chat to see its policy decision here.', 'muted'));
+    if (loaded && !filter && !route) {
+      const chat = element('a', 'Open Chat', 'pill');
+      chat.href = '/chat';
+      empty.append(chat);
+    }
+    body.append(empty);
+  }
+  rows.forEach((event, i) => {
+    const button = element('button', undefined, 'request');
+    button.type = 'button';
+    button.dataset.key = key(event);
+    button.setAttribute('aria-pressed', selected === key(event));
+    const reply = findings(event.out_entities);
+    button.append(element('span', i + 1, 'rank'), element('strong', decisionName(event.action)),
+      element('span', count(event), 'req-count'),
+      element('span', [routes[event.route] || 'Unknown route', date(event).toLocaleTimeString(), number(event.total_ms) + ' ms',
+        noun(event.total || 0, 'prompt finding'), noun(reply, 'reply finding')].join(' · '), 'req-meta'),
+      bar([['blue', event.total || 0], ['cyan', reply]], max));
+    button.onclick = () => {
+      selected = key(event);
+      for (const row of body.children) row.setAttribute('aria-pressed', row === button);
+      renderDetail(event);
+      if (matchMedia('(max-width: 950px)').matches && get('detail-title').getBoundingClientRect().top > innerHeight - 80) {
+        get('detail-title').scrollIntoView({block: 'start'});
+      }
+    };
+    body.append(button);
+  });
+  if (hadFocus) ([...body.children].find(row => row.dataset.key === focusKey) || body.querySelector('button'))?.focus({preventScroll: true});
+  renderDetail(rows.find(event => key(event) === selected));
+}
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const [stats, recent] = await Promise.all([json('/api/stats'), json('/api/events')]);
+    renderStats(stats);
+    events = recent || [];
+    loaded = true;
+    renderRows();
+    get('status').textContent = 'Live';
+    get('status').className = 'live';
+  } catch {
+    get('status').textContent = 'Activity unavailable';
+    get('status').className = 'error';
+    if (!loaded) renderRows();
+  } finally {
+    refreshing = false;
+  }
+}
+get('reset').onclick = async () => {
+  const button = get('reset');
+  const status = get('reset-status');
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    const response = await fetch('/api/reset', {method: 'POST', headers: {'X-Antispy-Operator-Action': 'reset'}});
+    if (!response.ok) throw new Error(response.status === 401 ? 'Operator authentication required.' : 'Reset is only available from the gateway machine.');
+    selected = null;
+    await refresh();
+    status.textContent = 'Counters reset.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+get('sample').onclick = () => { get('txt').value = 'Call 0791234567 to confirm the appointment.'; };
+get('quick-scan').onsubmit = async event => {
+  event.preventDefault();
+  const result = get('result');
+  get('go').disabled = true;
+  result.textContent = 'Scanning…';
+  try {
+    const data = await json('/api/scan', {text: get('txt').value});
+    result.textContent = decisionName(data.action) + ' · ' + entities(data.counts);
+    if (data.action === 'ALLOW' || data.action === 'REDACT') result.append(element('pre', data.redacted));
+  } catch (error) {
+    result.textContent = error.message;
+  } finally {
+    get('go').disabled = false;
+  }
+};
+function refreshWhenVisible() {
+  if (!window.frameElement?.inert && !document.hidden) refresh();
+}
+refreshWhenVisible();
+setInterval(refreshWhenVisible, 2000);
+window.addEventListener('antispy:dashboard-visible', refreshWhenVisible);
+document.addEventListener('visibilitychange', refreshWhenVisible);
+</script>
+</body>
+</html>

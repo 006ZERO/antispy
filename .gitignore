@@ -1,0 +1,8 @@
+bin/
+*.log
+audit.jsonl
+
+/output/
+
+.wrangler/
+.dev.vars*

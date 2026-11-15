@@ -1,0 +1,15 @@
+**
+!go.mod
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!web/
+!web/**
+!scripts/
+!scripts/showcase.config.json
+!deploy/
+!deploy/cloudflare/
+!deploy/cloudflare/start.sh
+!deploy/cloudflare/receiverproxy/
+!deploy/cloudflare/receiverproxy/*.go

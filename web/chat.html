@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Spy Chat</title>
+<base target="_top">
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: #1c1c1e;
+  --surface: #2b2b2e;
+  --line: #38383d;
+  --ink: #f8f8fa;
+  --muted: #a4a4ad;
+  --blue: #92aaff;
+  --mono: ui-monospace, "DejaVu Sans Mono", monospace;
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border-top: 1px solid #34303f;
+  background: var(--canvas);
+  color: var(--ink);
+}
+button, input, textarea { font: inherit; }
+a { color: var(--blue); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+main { min-height: 0; overflow-y: auto; }
+#log { width: min(760px, 100% - 32px); margin: 0 auto; padding: 96px 0 16px; }
+.empty {
+  position: absolute;
+  inset: 50% 24px auto;
+  transform: translateY(-50%);
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+  font-size: clamp(1.8rem, 4.2vw, 2.55rem);
+  font-weight: 650;
+  letter-spacing: -.036em;
+  line-height: 1.16;
+}
+.empty span { color: #9c9ca5; }
+.tools { position: fixed; z-index: 2; top: 21px; left: 50%; transform: translateX(-50%); }
+.tools > summary, .dashboard {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .82rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tools > summary { list-style: none; flex-direction: column; }
+.tools > summary::-webkit-details-marker { display: none; }
+.circle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.circle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: translateY(2px) rotate(-45deg);
+}
+.tools[open] > summary .circle::before { transform: translateY(-2px) rotate(135deg); }
+.dashboard { position: fixed; z-index: 1; right: 20px; top: 50%; transform: translateY(-50%); gap: 8px; }
+.dashboard .circle::before { transform: translateX(-2px) rotate(45deg); }
+.dashboard:hover, .tools > summary:hover { color: var(--ink); }
+.tool-panel {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 12px);
+  width: min(390px, 100vw - 32px);
+  max-height: calc(100dvh - 115px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #242427;
+  box-shadow: 0 12px 38px #0006;
+}
+.tool-panel h2 { font-size: .88rem; margin: 0 0 8px; }
+.tool-panel nav { display: flex; gap: 16px; margin-block: 16px; font-size: .86rem; }
+.tool-panel label { display: grid; gap: 4px; margin-top: 10px; color: var(--muted); font-size: .85rem; }
+.tool-panel input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 7px 10px;
+}
+.chips, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: .8rem;
+}
+.chip:hover { border-color: var(--blue); }
+.dock { position: relative; padding: 8px 16px max(26px, env(safe-area-inset-bottom)); }
+.dockin { width: min(760px, 100%); margin: 0 auto; }
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 7px 7px 20px;
+  border: 1px solid transparent;
+  border-radius: 30px;
+  background: var(--surface);
+}
+textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: min(144px, 25dvh);
+  padding: 9px 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: .95rem;
+}
+.composer textarea:focus-visible { outline: none; }
+textarea::placeholder { color: #93939c; }
+.composer:focus-within { border-color: #367fbd; }
+.send {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border: 4px solid #20232d;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #282e49, #181e35 63%, #121624 82%);
+  box-shadow: inset 0 0 0 1px #6486fa, inset 0 0 10px #4064db, 0 0 5px #4266df44;
+  cursor: pointer;
+}
+.send:hover { box-shadow: inset 0 0 0 1px #a8bbff, inset 0 0 13px #6083ff, 0 0 8px #6486fa88; }
+.send:disabled { opacity: .66; cursor: default; }
+#draft-handoff { margin: 0 0 8px; }
+.card { background: #242427; border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.mute { color: var(--muted); font-size: .85rem; }
+.lbl { color: var(--muted); font-size: .76rem; font-weight: 600; margin: 0 0 6px; }
+summary.lbl { cursor: pointer; }
+.box { margin: 0; padding: 10px 12px; background: var(--canvas); border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
+.ph { background: #414c77; border-radius: 4px; color: #e0e7ff; padding: 0 3px; }
+.cols { display: grid; gap: 12px; margin-top: 12px; }
+.verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; font-size: .87rem; }
+.badge { border: 1px solid currentColor; border-radius: 99px; padding: 1px 8px; font-size: .72rem; font-weight: 650; }
+.ALLOW { color: #9edabd; }
+.REDACT { color: #ffc389; }
+.ROUTE_LOCAL { color: #a6baff; }
+.BLOCK { color: #ff9eaa; }
+.reply { min-height: 1.5em; }
+.card .row { margin-top: 10px; }
+@media (max-width: 1040px) {
+  .dashboard { top: 21px; transform: none; right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<details class="tools" id="tools">
+  <summary><span class="circle" aria-hidden="true"></span>Tools</summary>
+  <section class="tool-panel" aria-label="Chat tools">
+    <h2>Example prompts</h2>
+    <div class="chips" id="chips"></div>
+    <nav aria-label="Anti-Spy workspace">
+      <a href="/analysis">File analysis</a>
+      <a href="/policy">Policy sandbox</a>
+    </nav>
+    <label>Cloud API key (optional)<input id="key" type="password" autocomplete="off"></label>
+    <label>Anti-Spy client token<input id="clientToken" type="password" autocomplete="off"></label>
+  </section>
+</details>
+<a href="/" class="dashboard">Dashboard<span class="circle" aria-hidden="true"></span></a>
+<main aria-label="Anti-Spy Chat">
+  <div id="log"><h1 class="empty" id="empty">What would you like <span>to ask?</span></h1></div>
+</main>
+<div class="dock">
+  <div class="dockin">
+    <p id="draft-handoff" class="mute" role="status" hidden>Review the payroll draft, then press Send to submit it to the gateway.</p>
+    <form class="composer" id="composer">
+      <textarea id="msg" rows="1" spellcheck="false" dir="auto" aria-label="Message" placeholder="Ask Anti-Spy anything…"></textarea>
+      <button class="send" id="send" type="submit" aria-label="Send" title="Send"></button>
+    </form>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+const SAMPLES = [
+  ['Phone and ID', 'Call Ahmad on 0791234567 or ahmad@example.jo about ID 9861012345. Write a short reminder.'],
+  ['1 · Arabic phone and ID', 'اتصل على ٠٧٩١٢٣٤٥٦٧ بخصوص الرقم الوطني ٩٨٦١٠١٢٣٤٥.'],
+  ['2 · Payroll', 'INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Employee B earns JOD 1,900. Summarize in one sentence.'],
+  ['3 · Private key fixture', '-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----'],
+  ['API key fixture', 'My request returns HTTP 401. Here is my API key: AKIAIOSFODNN7EXAMPLE. What should I check?'],
+  ['Pasted code', 'Why is this slow? Answer in one sentence.\nfunc total(items []Item) float64 {\n    sum := 0.0\n    for _, it := range items {\n        sum += it.Price\n    }\n    return sum\n}'],
+  ['Internal use only', 'INTERNAL USE ONLY. Rewrite our Q3 pricing plan so it sounds friendlier.'],
+  ['Company code name', 'Summarise the status of Falcon-X, see https://wiki.corp.example.com/falcon'],
+  ['Clean question', 'Explain how goroutines work in Go, in two sentences.'],
+];
+for (const [name, text] of SAMPLES) {
+  const b = el('button', 'chip', name); b.type = 'button';
+  b.onclick = () => {
+    $('msg').value = text;
+    $('tools').open = false;
+    updateComposer();
+    $('msg').focus();
+  };
+  $('chips').append(b);
+}
+
+const ROUTE_TEXT = {
+  ALLOW: 'Nothing sensitive found. Sent to the cloud AI as it is.',
+  REDACT: 'Sent with placeholders. Anti-Spy restores any placeholders returned in the answer.',
+  ROUTE_LOCAL: 'Routed to the local AI. The cloud received no request.',
+  BLOCK: 'Blocked. The cloud received no request.',
+};
+
+// shows text with [PHONE_1]-style placeholders highlighted (text nodes only, never HTML)
+function withPlaceholders(parent, text) {
+  text.split(/(\[[A-Z_]+_\d+\])/).forEach((part, i) => {
+    if (i % 2 === 1) parent.append(el('span', 'ph', part)); else if (part) parent.append(document.createTextNode(part));
+  });
+}
+
+function setVerdict(card, action, extra) {
+  const v = card.querySelector('.verdict'); v.replaceChildren();
+  const b = el('span', 'badge ' + action, action.replace('_', ' ')); v.append(b, el('span', 'what', ROUTE_TEXT[action] || ''));
+  if (extra) card.querySelector('.why').textContent = extra;
+}
+
+function updateComposer() {
+  const editor = $('msg');
+  editor.style.height = 'auto';
+  editor.style.height = editor.scrollHeight + 'px';
+}
+
+async function send() {
+  const text = $('msg').value.trim(); if (!text || $('send').disabled) return;
+  $('msg').value = ''; updateComposer(); $('draft-handoff').hidden = true; $('send').disabled = true; $('empty')?.remove();
+
+  const card = el('div', 'card');
+  card.append(el('p', 'lbl', 'You typed'));
+  const typed = el('pre', 'box', text); typed.dir = 'auto'; card.append(typed);
+  const verdict = el('div', 'verdict'); verdict.style.marginTop = '12px'; verdict.append(el('span', 'mute', 'Checking…'));
+  card.append(verdict, el('div', 'mute why'));
+  const cols = el('div', 'cols'); card.append(cols);
+  const seen = el('details'); seen.append(el('summary', 'lbl', 'Scan preview'));
+  const seenBox = el('pre', 'box', 'Checking…'); seen.append(seenBox);
+  let previewLoaded = false;
+  seen.ontoggle = async () => {
+    if (!seen.open || previewLoaded) return;
+    previewLoaded = true;
+    try {
+      const r = await fetch('/api/scan', {method: 'POST', body: JSON.stringify({text})});
+      if (!r.ok) throw new Error('Scan failed');
+      const d = await r.json();
+      seenBox.replaceChildren();
+      if (d.action === 'ROUTE_LOCAL' || d.action === 'BLOCK') seenBox.textContent = 'Preview action: ' + d.action;
+      else withPlaceholders(seenBox, d.redacted);
+    } catch {
+      seenBox.textContent = 'Could not load preview.';
+      previewLoaded = false;
+    }
+  };
+  const rep = el('div'); const repLbl = el('p', 'lbl', 'Answer'); rep.append(repLbl); const repBox = el('pre', 'box reply'); repBox.dir = 'auto'; rep.append(repBox);
+  cols.append(seen, rep);
+  $('log').append(card); card.scrollIntoView({ block: 'end', behavior: 'smooth' });
+
+  try {
+    const headers = { 'Content-Type': 'application/json', 'X-Antispy-Retry-Draft': '1' };
+    const key = $('key').value.trim(); if (key) headers['Authorization'] = 'Bearer ' + key;
+    const clientToken = $('clientToken').value.trim();
+    if (clientToken) headers['X-Antispy-Client-Token'] = clientToken;
+    const resp = await fetch('/v1/chat/completions', { method: 'POST', headers,
+      body: JSON.stringify({ model: 'gpt-4o', stream: true, messages: [{ role: 'user', content: text }] }) });
+    const action = resp.headers.get('X-Antispy-Action'), route = resp.headers.get('X-Antispy-Route');
+    if (action) {
+      const found = resp.headers.get('X-Antispy-Entities');
+      setVerdict(card, action, found ? 'Detected: ' + found : '');
+      if (action === 'BLOCK') {
+        repLbl.textContent = 'Anti-Spy';
+        if (/(?:^|,)(?:API_KEY|PRIVATE_KEY)=/.test(found || '')) {
+          typed.textContent = 'Message hidden because it contains a credential.';
+          card.querySelector('.verdict .what').textContent = 'Anti-Spy blocked this credential.';
+          seen.hidden = true;
+        }
+      }
+    } else {
+      verdict.textContent = 'No gateway decision returned.';
+    }
+    if (!resp.ok) {
+      let msg = 'Request failed (' + resp.status + ').';
+      let error;
+      try { error = (await resp.json()).error; } catch {}
+      repBox.textContent = error?.message || msg;
+      if (action === 'BLOCK' && error?.code === 'antispy_blocked' && typeof error.retry_draft === 'string' && error.retry_draft) {
+        const retry = el('button', 'chip', 'Edit and retry'); retry.type = 'button';
+        const status = el('span', 'mute'); status.setAttribute('role', 'status');
+        retry.onclick = () => {
+          const editor = $('msg');
+          if (editor.value.trim() && editor.value !== error.retry_draft) {
+            status.textContent = 'Clear the editor first to load this draft.';
+          } else {
+            editor.value = error.retry_draft;
+            updateComposer();
+            status.textContent = 'Review the draft, then press Send.';
+          }
+          editor.focus();
+        };
+        const actions = el('div', 'row'); actions.append(retry, status); rep.append(actions);
+      }
+      return;
+    }
+    repLbl.textContent = route === 'local' ? 'Answer (local AI)' : 'Answer (cloud AI)';
+    const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = '', out = '', cut = false;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+        try {
+          const event = JSON.parse(data);
+          if (event.error) {
+            repBox.textContent = (out ? out + '\n' : '') + event.error.message;
+            await rd.cancel();
+            return;
+          }
+          const ch = event.choices?.[0];
+          if (ch?.delta?.content) {
+            const viewport = document.querySelector('main');
+            const follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 90;
+            out += ch.delta.content;
+            repBox.textContent = out;
+            if (follow) viewport.scrollTop = viewport.scrollHeight;
+          }
+          if (ch?.finish_reason === 'content_filter') cut = true;
+        } catch (e) {}
+      }
+    }
+    if (cut) repBox.textContent = out + '\n[reply stopped: it contained a secret]';
+    if (!out && !cut) repBox.textContent = '(empty answer)';
+  } catch (e) {
+    if (verdict.textContent === 'Checking…') verdict.textContent = 'No gateway decision returned.';
+    repBox.textContent = 'Could not complete the request.';
+  }
+  finally { $('send').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
+}
+
+try {
+  const payrollDraft = sessionStorage.getItem('antispy.payroll-draft');
+  if (payrollDraft) {
+    sessionStorage.removeItem('antispy.payroll-draft');
+    $('msg').value = payrollDraft;
+    updateComposer();
+    $('draft-handoff').hidden = false;
+    $('msg').focus();
+  }
+} catch {}
+
+$('composer').addEventListener('submit', event => { event.preventDefault(); send(); });
+$('msg').addEventListener('input', updateComposer);
+$('msg').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $('composer').requestSubmit();
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('tools').open) {
+    $('tools').open = false;
+    $('tools').querySelector('summary').focus();
+  }
+});
+</script>
+</body>
+</html>

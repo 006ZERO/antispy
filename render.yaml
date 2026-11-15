@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: antispy-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/cloudflare/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: ANTISPY_HOSTED_DEMO
+        value: "1"
+      - key: ANTISPY_PUBLIC_DEMO
+        value: "1"
+      - key: ANTISPY_CLIENT_TOKEN
+        generateValue: true
+      - key: ANTISPY_OPERATOR_TOKEN
+        generateValue: true

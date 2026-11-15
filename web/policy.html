@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policy Sandbox · Anti-Spy</title>
+<link rel="stylesheet" href="/assets/console.css">
+</head>
+<body>
+<header class="topbar">
+  <nav aria-label="Anti-Spy">
+    <a class="brand" href="/">Anti-Spy</a>
+    <a href="/">Dashboard</a><a href="/chat">Chat</a>
+    <a href="/analysis">File analysis</a><a href="/policy" aria-current="page">Policy sandbox</a>
+  </nav>
+</header>
+<main>
+  <header class="page-head">
+    <h1>Policy Sandbox</h1>
+    <p class="muted">Compare the active rules with a temporary rule. Simulations use fast detectors only and leave the live policy and audit counters untouched.</p>
+  </header>
+  <form id="simulate">
+    <section class="panel">
+      <h2>Proposed rule</h2>
+      <div class="controls">
+        <label><span>Detection type</span><select id="entity" required></select></label>
+        <label><span>Action</span><select id="action"><option value="BLOCK">Block</option><option value="REDACT">Redact</option><option value="ROUTE_LOCAL">Keep local</option><option value="ALLOW">Allow</option></select></label>
+        <label><span>Minimum matches</span><input id="min-count" type="number" min="1" max="100" value="1" required></label>
+      </div>
+      <p class="muted small">The proposed rule replaces the current rule for that detection type. Other findings can still produce a stricter decision.</p>
+    </section>
+    <section class="panel">
+      <div class="row between"><h2>Sample prompts</h2><button id="sample" type="button">Load synthetic samples</button></div>
+      <div id="prompts"></div>
+      <div class="row"><button id="add" type="button">Add prompt</button><button class="primary" id="run" type="submit">Compare decisions</button><span id="status" class="muted small" role="status"></span></div>
+    </section>
+  </form>
+  <section class="panel" id="results" hidden>
+    <div class="row between"><h2>Policy comparison</h2><p class="muted" id="changes"></p></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Sample</th><th scope="col">Detected</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Rule details</th></tr></thead>
+      <tbody id="decisions"></tbody>
+    </table></div>
+  </section>
+</main>
+<script src="/assets/console.js"></script>
+<script>
+const {get, element, json, badge, cell} = ui;
+const prompts = get('prompts');
+const examples = [
+  'Please call our client on 0791234567.',
+  'The practice team can be reached at example@example.com.',
+  'INTERNAL USE ONLY. Prepare a summary of the attached payroll.',
+  'Give me a checklist for writing better meeting notes.'
+];
+let sampleID = 0;
+function invalidate() { get('results').hidden = true; }
+function syncSamples() {
+  get('add').disabled = prompts.children.length >= 12;
+  prompts.querySelectorAll('textarea').forEach((area, index) => {
+    area.closest('label').firstElementChild.textContent = 'Sample ' + (index + 1);
+    area.closest('.sample').lastElementChild.disabled = prompts.children.length === 1;
+  });
+  invalidate();
+}
+
+function addSample(value = '') {
+  if (prompts.children.length >= 12) return;
+  const row = element('div', undefined, 'sample');
+  const label = element('label');
+  const input = element('textarea');
+  input.id = 'prompt-' + (++sampleID);
+  input.required = true;
+  input.spellcheck = false;
+  input.value = value;
+  input.oninput = invalidate;
+  label.append(element('span'), input);
+  const remove = element('button', 'Remove');
+  remove.type = 'button';
+  remove.onclick = () => { row.remove(); syncSamples(); };
+  row.append(label, remove);
+  prompts.append(row);
+  syncSamples();
+}
+
+function render(data) {
+  const rows = get('decisions');
+  rows.replaceChildren();
+  let changed = 0;
+  data.forEach((result, index) => {
+    const row = element('tr');
+    row.append(element('th', String(index + 1)));
+    row.firstElementChild.scope = 'row';
+    cell(row, ui.entities(result.counts));
+    cell(row).append(badge(result.current.action));
+    cell(row).append(badge(result.proposed.action));
+    if (result.current.action !== result.proposed.action) changed++;
+    const details = element('details');
+    details.append(element('summary', 'Why'),
+      element('p', 'Current · ' + (result.current.reasons?.join(' · ') || 'No rule matched.'), 'small'),
+      element('p', 'Proposed · ' + (result.proposed.reasons?.join(' · ') || 'No rule matched.'), 'small'));
+    cell(row).append(details);
+    rows.append(row);
+  });
+  get('changes').textContent = changed + ' of ' + data.length + ' decisions change';
+  get('results').hidden = false;
+}
+
+get('simulate').onsubmit = async event => {
+  event.preventDefault();
+  invalidate();
+  const status = get('status');
+  const controls = Array.from(event.currentTarget.elements).filter(item => !item.disabled);
+  const body = {entity: get('entity').value, action: get('action').value,
+    min_count: Number(get('min-count').value), prompts: [...prompts.querySelectorAll('textarea')].map(area => area.value)};
+  controls.forEach(item => item.disabled = true);
+  status.className = 'muted small';
+  status.textContent = 'Comparing rules…';
+  try {
+    render(await json('/api/policy/simulate', body));
+    status.textContent = 'Simulation complete. No model requests.';
+  } catch (error) {
+    status.className = 'error small';
+    status.textContent = error.message;
+  } finally {
+    controls.forEach(item => item.disabled = false);
+  }
+};
+get('add').onclick = () => { addSample(); prompts.lastElementChild.querySelector('textarea').focus(); };
+get('sample').onclick = () => { prompts.replaceChildren(); examples.forEach(addSample); };
+for (const id of ['entity', 'action', 'min-count']) get(id).onchange = invalidate;
+addSample();
+get('run').disabled = true;
+json('/api/policy/types').then(types => {
+  for (const type of types) get('entity').append(new Option(type, type));
+  get('entity').value = 'PHONE';
+  get('run').disabled = false;
+}).catch(error => { get('status').textContent = error.message; });
+</script>
+</body>
+</html>

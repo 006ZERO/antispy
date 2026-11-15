@@ -1,0 +1,42 @@
+{
+  "listen": "127.0.0.1:8080",
+  "cloud_base_url": "https://api.openai.com/v1",
+  "local_base_url": "http://localhost:11434/v1",
+  "local_model": "qwen2.5:7b",
+  "local_unavailable": "REDACT",
+  "audit_file": "audit.jsonl",
+  "policy": {
+    "default": "REDACT",
+    "route_local_at_total": 5,
+    "rules": [
+      { "types": ["PRIVATE_KEY", "API_KEY"], "action": "BLOCK" },
+      { "types": ["PASSWORD", "IBAN", "CREDIT_CARD"], "action": "ROUTE_LOCAL" },
+      { "types": ["SOURCE_CODE", "FINANCIAL_DOC", "LEGAL_DOC", "HR_RECORD", "CONFIDENTIAL_MARKER"], "action": "ROUTE_LOCAL" },
+      { "types": ["JO_NATIONAL_ID", "PASSPORT", "PHONE", "EMAIL"], "action": "REDACT" }
+    ]
+  },
+  "custom_rules": [
+    { "type": "PROJECT_NAME", "terms": ["Falcon-X", "Project Atlas"] },
+    { "type": "INTERNAL_URL", "patterns": ["https?://[a-z0-9.-]+\\.corp\\.example\\.com\\S*"] },
+    { "type": "ACME_RESTRICTED", "flag": true, "terms": ["Acme Restricted"] }
+  ],
+  "code": { "enabled": true, "min_lines": 5 },
+  "classifier": {
+    "enabled": false,
+    "timeout_ms": 5000,
+    "on_error": "ALLOW"
+  },
+  "semantic": {
+    "enabled": false,
+    "timeout_ms": 4000,
+    "on_error": "ALLOW"
+  },
+  "output": {
+    "enabled": true,
+    "default": "ALLOW",
+    "rules": [
+      { "types": ["PRIVATE_KEY"], "action": "BLOCK" },
+      { "types": ["API_KEY", "PASSWORD", "CREDIT_CARD", "IBAN"], "action": "REDACT" }
+    ]
+  }
+}

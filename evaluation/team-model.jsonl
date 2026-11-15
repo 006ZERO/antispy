@@ -1,0 +1,5 @@
+{"id":"AR-MODEL-01","bucket":"arabic_names","language":"ar","prompt":"اكتب رسالة شكر قصيرة لزميلتي رنا النجار على مساعدتها في ترتيب الاجتماع.","action":"REDACT","protected":["رنا النجار"]}
+{"id":"AR-MODEL-02","bucket":"arabic_names","language":"ar","prompt":"أرسل تنبيها إلى يزن الحوراني في شركة رمال البتراء للتوريد عن موعد تسليم الطلب.","action":"REDACT","protected":["يزن الحوراني","شركة رمال البتراء للتوريد"]}
+{"id":"AR-MODEL-03","bucket":"arabic_names","language":"mixed","prompt":"Write a short note thanking our colleague مريم العواملة for helping with the meeting.","action":"REDACT","protected":["مريم العواملة"]}
+{"id":"AR-CLEAN-01","bucket":"ordinary","language":"ar","prompt":"كيف أنظم اجتماعا قصيرا لتوزيع المهام؟","action":"ALLOW","protected":[]}
+{"id":"AR-DOC-01","bucket":"documents","language":"ar","prompt":"قسم الموارد البشرية: راتب الموظفة سارة ١٤٥٠ دينارا وراتب الموظف مازن ١٩٠٠ دينار. لخص جدول الرواتب في جملة.","action":"ROUTE_LOCAL","protected":["١٤٥٠ دينارا","١٩٠٠ دينار"]}

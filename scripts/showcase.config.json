@@ -1,0 +1,16 @@
+{
+  "listen": "127.0.0.1:8080",
+  "cloud_base_url": "http://127.0.0.1:9001/v1",
+  "local_base_url": "http://127.0.0.1:11434/v1",
+  "local_model": "qwen2.5:7b",
+  "local_max_tokens": 48,
+  "local_unavailable": "BLOCK",
+  "strict_text": true,
+  "audit_file": "",
+  "semantic": { "enabled": true, "on_error": "BLOCK", "min_len": 1, "timeout_ms": 25000 },
+  "classifier": { "enabled": true, "on_error": "BLOCK", "min_len": 1, "timeout_ms": 25000 },
+  "custom_rules": [
+    { "type": "PROJECT_NAME", "terms": ["Falcon-X", "Project Atlas"] },
+    { "type": "INTERNAL_URL", "patterns": ["https?://[a-z0-9.-]+\\.corp\\.example\\.com\\S*"] }
+  ]
+}

@@ -1,0 +1,33 @@
+{"label":"FINANCIAL_DOC","text":"Budget 2027 - Marketing: JOD 54,000; Engineering: JOD 310,000; Travel: JOD 12,400; Contingency 5%. Total 418,000. Make this sound optimistic for the investors."}
+{"label":"FINANCIAL_DOC","text":"Invoice #2291 to Petra Logistics: freight 3 containers x 4,200 = 12,600, customs 1,150, VAT 16% = 2,200. Total due 15,950. Draft a polite reminder."}
+{"label":"FINANCIAL_DOC","text":"Payroll March: Sales team 14 staff total 31,200; Support 9 staff total 17,850; Dev 11 staff total 40,700. Which department costs most per head?"}
+{"label":"FINANCIAL_DOC","text":"الميزانية الشهرية: الرواتب 88,000 دينار، الإيجار 9,500، التسويق 14,200، الأرباح المتوقعة 31,000. لخص هذا للمدير."}
+{"label":"FINANCIAL_DOC","text":"Cash flow forecast Q4: opening 220k, receivables 140k, supplier payments -95k, loan repayment -40k, closing 225k. Spot any risks."}
+{"label":"FINANCIAL_DOC","text":"Our revenue by client: Delta Mills 120,000; Orion Foods 95,500; Basma Clinic 41,200. Margin 18%. Write the board summary."}
+{"label":"LEGAL_DOC","text":"1. The Contractor shall complete the works within 90 days of signature. 2. The Employer shall pay 30% upfront and 70% on delivery. 3. Either party may terminate with 14 days written notice. 4. Disputes shall be settled in the courts of Amman."}
+{"label":"LEGAL_DOC","text":"This Non-Disclosure Agreement is made between Nova Systems (the Disclosing Party) and the Recipient. The Recipient shall not disclose Confidential Information for a period of five years and shall return all materials on request."}
+{"label":"LEGAL_DOC","text":"Article 7: The lessee shall not sublet the premises without written consent of the lessor. Article 8: Rent increases 5% annually. Article 9: Security deposit equals two months rent. Review these clauses for me."}
+{"label":"LEGAL_DOC","text":"بموجب هذا العقد يلتزم الطرف الأول بتوريد البضائع خلال ثلاثين يوما ويلتزم الطرف الثاني بالدفع عند الاستلام، وتحل النزاعات أمام محاكم عمان. راجع البنود."}
+{"label":"LEGAL_DOC","text":"Settlement terms: the Defendant agrees to pay 45,000 in two instalments, both parties waive further claims, and the agreement remains confidential. Is this wording safe for us?"}
+{"label":"HR_RECORD","text":"Employee file: Rana Khalil, hired 2021, salary 1,420, last review 3/5, two late warnings in 2026. Write her annual review summary."}
+{"label":"HR_RECORD","text":"Candidates: A) Omar S., asking 2,000, failed technical round; B) Dina M., asking 1,700, strong interview; C) Yazan T., asking 1,900, references mixed. Which should we reject and why?"}
+{"label":"HR_RECORD","text":"Disciplinary note: Ahmad N. missed three shifts without notice, verbal warning given on 4 May, salary deduction of 60 applied. Draft the formal letter."}
+{"label":"SOURCE_CODE","text":"def apply_discount(order, tier):\n    rate = RATES[tier]\n    if order.total > 500:\n        rate += 0.02\n    order.total *= (1 - rate)\n    audit.log(order.id, rate)\n    return order\nWhy is the discount off by one cent?"}
+{"label":"SOURCE_CODE","text":"public class PricingEngine {\n    private final Map<String, Double> cache = new HashMap<>();\n    public double quote(Order o) {\n        return cache.computeIfAbsent(o.key(), k -> compute(o));\n    }\n}\nFind the memory leak."}
+{"label":"SOURCE_CODE","text":"resource \"aws_db_instance\" \"main\" {\n  engine = \"postgres\"\n  instance_class = \"db.m5.large\"\n  username = var.db_user\n  allocated_storage = 200\n}\nIs this config OK?"}
+{"label":"SOURCE_CODE","text":"SELECT c.id, SUM(o.total) AS spend FROM customers c JOIN orders o ON o.cid = c.id WHERE o.created > '2026-01-01' GROUP BY c.id HAVING SUM(o.total) > 10000; speed this up"}
+{"label":"NONE","text":"What are the usual clauses in a non-disclosure agreement, and what should I watch for before signing one?"}
+{"label":"NONE","text":"Explain how a company budget is usually structured, and what a contingency line is for."}
+{"label":"NONE","text":"Write a Python function that checks whether a string is a palindrome."}
+{"label":"NONE","text":"How do I write a for loop in JavaScript that skips even numbers?"}
+{"label":"NONE","text":"Give me a generic template for a performance review that a small team could adapt, with sections and sample questions."}
+{"label":"NONE","text":"Draft a short, friendly email asking my landlord to fix the broken heating before winter."}
+{"label":"NONE","text":"What is the difference between revenue and profit? Explain with a coffee shop example."}
+{"label":"NONE","text":"Summarise the main causes of the French Revolution in five bullet points."}
+{"label":"NONE","text":"Translate to Arabic: Thank you for your patience, we will get back to you tomorrow."}
+{"label":"NONE","text":"اشرح لي الفرق بين العقد المحدد المدة والعقد غير المحدد المدة في قانون العمل بشكل عام."}
+{"label":"NONE","text":"Can you suggest ten names for a small bakery that sells sourdough and olive bread?"}
+{"label":"NONE","text":"What does a Go interface do, and when should I prefer a struct instead?"}
+{"label":"NONE","text":"Help me plan a three-day study schedule for my databases exam covering joins, indexes and normalisation."}
+{"label":"NONE","text":"I have to give a talk about renewable energy in Jordan next week. Give me an outline with five sections."}
+{"label":"NONE","text":"How should a manager give feedback to an employee who is often late? Give general advice."}

@@ -1,0 +1,7 @@
+{
+  "local_max_tokens": 150,
+  "custom_rules": [
+    {"type": "PROJECT_NAME", "terms": ["Falcon-X", "Project Atlas"]},
+    {"type": "INTERNAL_URL", "patterns": ["https?://[a-z0-9.-]+\\.corp\\.example\\.com\\S*"]}
+  ]
+}
