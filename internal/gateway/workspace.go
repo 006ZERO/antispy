@@ -58,7 +58,7 @@ func (g *Gateway) comparePayroll(w http.ResponseWriter, r *http.Request) {
 func (g *Gateway) policyTypes() []string {
 	types := []string{
 		detect.TypePrivateKey, detect.TypeAPIKey, detect.TypePassword, detect.TypeNationalID,
-		detect.TypeStudentID, detect.TypePerson, detect.TypePassport, detect.TypePhone, detect.TypeEmail, detect.TypeIBAN, detect.TypeCard,
+		detect.TypeStudentRecord, detect.TypeStudentID, detect.TypePerson, detect.TypePassport, detect.TypePhone, detect.TypeEmail, detect.TypeIBAN, detect.TypeCard,
 		detect.TypeSourceCode, detect.TypeConfMarker,
 	}
 	for _, rule := range g.cfg.CustomRules {

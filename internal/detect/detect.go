@@ -52,7 +52,7 @@ func New() *Engine {
 // NewWithOptions builds an Engine, validating every custom rule.
 func NewWithOptions(o Options) (*Engine, error) {
 	e := &Engine{
-		detectors: []detector{scanSecrets, scanIDs, scanContact, scanFinancial, scanAcademic},
+		detectors: []detector{scanSecrets, scanIDs, scanContact, scanFinancial, scanAcademic, scanStudentRecord},
 		flags:     map[string]bool{},
 	}
 	rules := append(append([]CustomRule{}, builtinMarkers...), o.Custom...)
@@ -74,7 +74,7 @@ func NewWithOptions(o Options) (*Engine, error) {
 		e.detectors = append(e.detectors, codeDetector(min))
 	}
 	// document classes the semantic tier can report are document-level too
-	for _, t := range []string{TypeSourceCode, TypeFinancialDoc, TypeLegalDoc, TypeHRRecord} {
+	for _, t := range []string{TypeStudentRecord, TypeSourceCode, TypeFinancialDoc, TypeLegalDoc, TypeHRRecord} {
 		e.flags[t] = true
 	}
 	return e, nil

@@ -31,6 +31,12 @@ Open [Anti-Spy Chat](http://127.0.0.1:8080/chat) and [Simulated cloud](http://12
 - **Reviewed sharing** builds a draft from selected department totals with generic labels and omits employee IDs and row-level pay. A department needs at least three unique IDs in each period included in the draft. Copy the reviewed text or open it in chat. Pressing **Send** in chat applies the active gateway policy.
 - **[Policy Sandbox](http://127.0.0.1:8080/policy)** compares the active fast rules with a temporary replacement rule on up to 12 samples. It leaves the active policy and audit counters untouched and calls neither model.
 
+### Restricted student forms
+
+Student registration and study-plan track-change forms are detected from English/Arabic form titles plus name and student-ID fields (`STUDENT_RECORD`). The default policy blocks them, including blank forms. Upload extraction rejects these forms before returning their text to Chat and before calling any AI model. Pasted versions are blocked by the same gateway policy. This is a rule-based check, not coverage of every possible university form layout. Companies can change the `STUDENT_RECORD` action in their policy configuration.
+
+The extraction endpoint does not save uploaded files or extracted contents to disk or audit. Files exist temporarily in process memory while being checked. Blocked uploads are removed from the Chat attachment preview, and the browser-selected file is cleared. The original file remains on the user's computer. This does not promise secure memory erasure or control logging configured outside Anti-Spy.
+
 ### Attach documents in Chat
 
 Click the paperclip beside the message box, choose one **PDF, DOCX, UTF-8 text or source-code file**, expand **Review extracted text**, and type your question. Press **Send** to apply the active gateway policy to both your question and the extracted text. Sending an attachment without a question requests a summary. Remove an attachment before sending to discard it.

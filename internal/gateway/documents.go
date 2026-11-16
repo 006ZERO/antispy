@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/gju-team/antispy/internal/detect"
 	"github.com/gju-team/antispy/internal/document"
+	"github.com/gju-team/antispy/internal/policy"
 )
 
 // extractDocument accepts one file and returns only reviewable text. It does not
@@ -61,6 +63,19 @@ func (g *Gateway) extractDocument(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusRequestTimeout
 		}
 		writeErr(w, status, "document_extraction_failed", err.Error())
+		return
+	}
+	// Apply the restricted-record rule before returning a preview. This fast
+	// inspection makes no classifier or name-model calls, even in strict mode.
+	counts := map[string]int{}
+	for _, finding := range g.det.Scan(text) {
+		counts[finding.Type]++
+	}
+	if counts[detect.TypeStudentRecord] > 0 && g.pol.Decide(counts).Action == policy.Block {
+		w.Header().Set("X-Antispy-Action", string(policy.Block))
+		w.Header().Set("X-Antispy-Route", "none")
+		w.Header().Set("X-Antispy-Entities", "STUDENT_RECORD=1")
+		writeErr(w, 400, "antispy_document_blocked", "Student registration and track-change forms are blocked by policy. No AI model received this document. The upload was not saved to disk.")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"text": text, "bytes": len(text)})

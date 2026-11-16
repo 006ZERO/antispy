@@ -235,3 +235,37 @@ func TestUploadedAssignmentIdentitiesRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestStudentFormsBlockBeforeAnyModelAndDoNotReturnContents(t *testing.T) {
+	for _, form := range []string{
+		"طلب تحويل مسار الخطة الدراسية\nاسم الطالب (الرباعي):\nالرقم الجامعي:",
+		"Student registration form\nStudent name: Dana Haddad\nStudent ID: 202412345",
+	} {
+		h, cloud, local := setup(t)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, uploadRequest(t, "student-form.txt", []byte(form)))
+		if rec.Code != 400 || rec.Header().Get("X-Antispy-Action") != "BLOCK" || !strings.Contains(rec.Body.String(), "antispy_document_blocked") {
+			t.Fatalf("expected upload block: %d %s", rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "Dana Haddad") || strings.Contains(rec.Body.String(), "202412345") || strings.Contains(rec.Body.String(), `"text"`) {
+			t.Fatal("blocked extraction returned private content")
+		}
+		for _, stream := range []bool{false, true} {
+			result := post(h, "Fill this form with my information:\n"+form, stream)
+			if result.Code != 400 || result.Header().Get("X-Antispy-Action") != "BLOCK" || result.Header().Get(deliveryHeader) != deliveryNotSent {
+				t.Fatal("pasted form bypassed blocking")
+			}
+		}
+		if _, n := cloud.seen(); n != 0 {
+			t.Fatal("blocked form called cloud")
+		}
+		if _, n := local.seen(); n != 0 {
+			t.Fatal("blocked form called local model")
+		}
+		events := httptest.NewRecorder()
+		h.ServeHTTP(events, httptest.NewRequest("GET", "/api/events", nil))
+		if strings.Contains(events.Body.String(), "Dana Haddad") || strings.Contains(events.Body.String(), "202412345") || strings.Contains(events.Body.String(), "student-form") {
+			t.Fatal("private contents in audit")
+		}
+	}
+}

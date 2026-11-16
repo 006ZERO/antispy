@@ -433,8 +433,8 @@ async function send() {
     if (action === 'BLOCK') {
       const found = resp.headers.get('X-Antispy-Entities');
       repLbl.textContent = 'Anti-Spy';
-      if (/(?:^|,)(?:API_KEY|PRIVATE_KEY)=/.test(found || '')) {
-        typed.textContent = 'Message hidden because it contains a credential.';
+      if (/(?:^|,)(?:API_KEY|PRIVATE_KEY|STUDENT_RECORD)=/.test(found || '')) {
+        typed.textContent = 'Message hidden because it contains restricted information.';
         card.querySelector('.document-text')?.parentElement.remove();
         seen.hidden = true;
       }

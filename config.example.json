@@ -9,7 +9,7 @@
     "default": "REDACT",
     "route_local_at_total": 5,
     "rules": [
-      { "types": ["PRIVATE_KEY", "API_KEY"], "action": "BLOCK" },
+      { "types": ["PRIVATE_KEY", "API_KEY", "STUDENT_RECORD"], "action": "BLOCK" },
       { "types": ["PASSWORD", "IBAN", "CREDIT_CARD"], "action": "ROUTE_LOCAL" },
       { "types": ["SOURCE_CODE", "FINANCIAL_DOC", "LEGAL_DOC", "HR_RECORD", "CONFIDENTIAL_MARKER"], "action": "ROUTE_LOCAL" },
       { "types": ["JO_NATIONAL_ID", "STUDENT_ID", "PERSON_NAME", "PASSPORT", "PHONE", "EMAIL"], "action": "REDACT" }
