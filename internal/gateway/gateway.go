@@ -179,6 +179,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat/completions", g.chat)
 	mux.HandleFunc("POST /api/scan", g.scan)
+	mux.HandleFunc("POST /api/documents/extract", g.extractDocument)
 	mux.HandleFunc("POST /api/payroll/compare", g.comparePayroll)
 	mux.HandleFunc("POST /api/policy/simulate", g.simulatePolicy)
 	mux.HandleFunc("GET /api/policy/types", func(w http.ResponseWriter, _ *http.Request) {
@@ -262,8 +263,17 @@ func blockMsg(typ string) string {
 	return "[Anti-Spy] This reply was withheld because it contained a " + typ + "."
 }
 
+const (
+	deliveryHeader      = "X-Antispy-Delivery"
+	deliveryNotSent     = "not_sent"
+	deliveryUnconfirmed = "unconfirmed"
+	deliveryResponded   = "upstream_responded"
+)
+
 func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
+	h := w.Header()
+	h.Set(deliveryHeader, deliveryNotSent)
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.requestLimit(8<<20)))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -281,8 +291,8 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	oversized, valid := strictTextRequest(req)
 	if !valid {
-		w.Header().Set("X-Antispy-Action", string(policy.Block))
-		w.Header().Set("X-Antispy-Route", "none")
+		h.Set("X-Antispy-Action", string(policy.Block))
+		h.Set("X-Antispy-Route", "none")
 		writeErr(w, 400, "unsupported_request", "Anti-Spy accepts text-only chat messages and supported generation options.")
 		return
 	}
@@ -300,6 +310,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case oversized:
 			dec.Action = policy.RouteLocal
+			w.Header().Set("X-Antispy-Reason", "inspection_limit")
 			dec.Reasons = append(dec.Reasons, "text exceeds the model inspection limit")
 		case g.cls == nil || g.sem == nil:
 			dec.Action = policy.Block
@@ -390,10 +401,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 			route = "local"
 		}
 	}
-	ev := audit.Event{Time: t0, User: user, Action: string(action), Route: route, Entities: counts,
+	ev := audit.Event{Time: t0, User: user, Action: string(action), Route: route, Delivery: deliveryNotSent, Entities: counts,
 		Total: total, DetectMicros: detectUS, SemanticMillis: semMS + clsMS, Stream: stream, Reason: strings.Join(reasons, "; ")}
 
-	h := w.Header()
 	h.Set("X-Antispy-Action", string(action))
 	h.Set("X-Antispy-Entities", entitySummary(counts))
 	if g.cfg.StrictText {
@@ -426,7 +436,12 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	// 3b. redact (cloud only; local gets the original text)
 	var v *vault.Vault
 	if action == policy.Redact {
-		v = vault.New()
+		var texts []string
+		mapTexts(req, func(s string) string {
+			texts = append(texts, s)
+			return s
+		})
+		v = vault.New(texts...)
 		mapTexts(req, func(s string) string {
 			fs, ok := found[s] // exactly what was counted above, semantic findings included
 			if !ok {
@@ -434,6 +449,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 			}
 			return v.Redact(s, fs)
 		})
+		h.Set("X-Antispy-Placeholders", entitySummary(v.PlaceholderCounts()))
 	}
 
 	base := g.cfg.CloudBaseURL
@@ -456,10 +472,15 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 	if controller.SetWriteDeadline(deadline.Add(time.Second)) == nil {
 		defer controller.SetWriteDeadline(time.Time{})
 	}
+	fail := func(status int, message string) {
+		ev.Status, ev.TotalMillis = status, time.Since(t0).Milliseconds()
+		requestLog.Add(ev)
+		writeErr(w, status, "upstream_error", message)
+	}
 	ureq, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		strings.TrimRight(base, "/")+"/chat/completions", bytes.NewReader(out))
 	if err != nil {
-		writeErr(w, 502, "upstream_error", "bad upstream URL")
+		fail(502, "bad upstream URL")
 		return
 	}
 	ureq.Header.Set("Content-Type", "application/json")
@@ -472,11 +493,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 			ureq.Header.Set("Authorization", a)
 		}
 	}
-	fail := func(status int, message string) {
-		ev.Status, ev.TotalMillis = status, time.Since(t0).Milliseconds()
-		requestLog.Add(ev)
-		writeErr(w, status, "upstream_error", message)
-	}
+	// A transport error can occur after the endpoint has read the request.
+	ev.Delivery = deliveryUnconfirmed
+	h.Set(deliveryHeader, ev.Delivery)
 	resp, err := g.client.Do(ureq)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -487,6 +506,8 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	ev.Delivery = deliveryResponded
+	h.Set(deliveryHeader, ev.Delivery)
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		fail(502, "Upstream redirects are disabled.")
 		return
@@ -799,7 +820,7 @@ func (g *Gateway) scan(w http.ResponseWriter, r *http.Request) {
 		"route":       route,
 		"reasons":     dec.Reasons,
 		"counts":      counts,
-		"redacted":    vault.New().Redact(in.Text, fs),
+		"redacted":    vault.New(in.Text).Redact(in.Text, fs),
 		"detect_us":   detectUS,
 		"semantic_ms": semMS,
 		"semantic":    semApplied && semNote == "",
@@ -855,7 +876,7 @@ func (g *Gateway) apiKeyRetryDraft(req map[string]any) string {
 	if len(keys) == 0 {
 		return ""
 	}
-	draft := vault.New().Redact(text, keys)
+	draft := vault.New(text).Redact(text, keys)
 	for _, finding := range g.det.Scan(draft) {
 		if finding.Type == detect.TypeAPIKey || finding.Type == detect.TypePrivateKey {
 			return ""

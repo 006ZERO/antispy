@@ -59,6 +59,8 @@ func TestUnsupportedModelRepliesAndLimits(t *testing.T) {
 		{"malformed JSON", "application/json", "{", 502},
 		{"tool reply", "application/json", `{"choices":[{"message":{"content":"ok","tool_calls":[{"function":{"arguments":"fixture-value"}}]}}]}`, 502},
 		{"unknown reply field", "application/json", `{"choices":[{"message":{"content":"ok","extra":"fixture-value"}}]}`, 502},
+		{"annotation content", "application/json", `{"choices":[{"message":{"content":"ok","annotations":[{"text":"fixture-value"}]}}]}`, 502},
+		{"refusal text", "application/json", `{"choices":[{"message":{"content":"","refusal":"fixture-value"}}]}`, 502},
 		{"oversized reply", "application/json", strings.Repeat(" ", maxReplyBytes+1), 502},
 		{"unsupported first event", "text/event-stream", unsupported, 502},
 		{"unsupported later event", "text/event-stream", role + unsupported, 200},
@@ -81,6 +83,32 @@ func TestUnsupportedModelRepliesAndLimits(t *testing.T) {
 				t.Fatalf("unexpected status %d or response content (length %d)", rec.Code, rec.Body.Len())
 			}
 		})
+	}
+}
+
+func TestOpenAITextReplyMetadata(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), `"stream":true`) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"object\":\"chat.completion.chunk\",\"obfuscation\":\"padding\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"refusal\":null}}]}\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"chatcmpl-fixture","object":"chat.completion","created":1741569952,"model":"text-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello","refusal":null,"annotations":[]},"finish_reason":"stop","logprobs":null}],"service_tier":"default"}`)
+	}))
+	defer upstream.Close()
+	cfg := DefaultConfig()
+	cfg.CloudBaseURL = upstream.URL
+	log, _ := audit.New("")
+	h := New(cfg, log).Handler()
+	for _, stream := range []bool{false, true} {
+		rec := post(h, "Hello", stream)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"content":"Hello"`) ||
+			strings.Contains(rec.Body.String(), "obfuscation") {
+			t.Errorf("stream=%v: unexpected reply %d %s", stream, rec.Code, rec.Body)
+		}
 	}
 }
 

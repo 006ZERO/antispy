@@ -10,6 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/antispy ./cmd/antispy && \
     CGO_ENABLED=0 go build -trimpath -o /out/receiverproxy ./deploy/cloudflare/receiverproxy
 
 FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates poppler-utils && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /out/ /app/
 COPY scripts/showcase.config.json /app/showcase.json

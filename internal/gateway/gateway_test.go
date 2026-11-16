@@ -113,6 +113,96 @@ func TestCleanPromptGoesToCloudUntouched(t *testing.T) {
 	_ = cloud
 }
 
+func TestDeliveryReceiptTracksCloudAndLocalRequests(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			h, cloud, local := setup(t)
+			phone := "٠٧٩١٢٣٤٥٦٧"
+			rec := post(h, "Call "+phone+" or again at "+phone, stream)
+			if rec.Code != 200 || rec.Header().Get(deliveryHeader) != deliveryResponded ||
+				rec.Header().Get("X-Antispy-Placeholders") != "PHONE=1" {
+				t.Fatalf("unexpected redaction receipt: %d %v", rec.Code, rec.Header())
+			}
+			if sent, n := cloud.seen(); n != 1 || strings.Contains(sent, phone) || strings.Count(sent, "[PHONE_1]") != 2 {
+				t.Fatal("the receiver must see two instances of the same placeholder")
+			}
+
+			rec = post(h, "INTERNAL USE ONLY. Rewrite our pricing plan.", stream)
+			if rec.Code != 200 || rec.Header().Get(deliveryHeader) != deliveryResponded ||
+				rec.Header().Get("X-Antispy-Route") != "local" || rec.Header().Get("X-Antispy-Placeholders") != "" {
+				t.Fatalf("unexpected local receipt: %d %v", rec.Code, rec.Header())
+			}
+			if _, n := local.seen(); n != 1 {
+				t.Fatal("the local endpoint must receive one request")
+			}
+
+			rec = post(h, "Here is a private key: -----BEGIN RSA PRIVATE KEY-----\nMIIabc", stream)
+			if rec.Code != 400 || rec.Header().Get(deliveryHeader) != deliveryNotSent ||
+				rec.Header().Get("X-Antispy-Route") != "none" {
+				t.Fatalf("unexpected block receipt: %d %v", rec.Code, rec.Header())
+			}
+			if _, n := cloud.seen(); n != 1 {
+				t.Fatal("local and blocked requests must leave the cloud count unchanged")
+			}
+		})
+	}
+}
+
+func TestLiteralPlaceholderSurvivesRestoration(t *testing.T) {
+	h, cloud, _ := setup(t)
+	prompt := "Keep [PHONE_1] as typed, or call 0791234567."
+	for _, stream := range []bool{false, true} {
+		rec := post(h, prompt, stream)
+		sent, _ := cloud.seen()
+		if rec.Code != 200 || strings.Contains(sent, "0791234567") ||
+			!strings.Contains(sent, "[PHONE_1]") || !strings.Contains(sent, "[PHONE_2]") ||
+			rec.Header().Get("X-Antispy-Placeholders") != "PHONE=1" {
+			t.Fatalf("stream=%v: wrong outbound placeholders or receipt", stream)
+		}
+		if stream {
+			if !strings.Contains(rec.Body.String(), "[PHONE_1]") || !strings.Contains(rec.Body.String(), "0791234567") {
+				t.Fatalf("literal and restored phone missing from stream: %s", rec.Body)
+			}
+		} else if got := reply(t, rec); got != "cloud: "+prompt {
+			t.Fatalf("restoration changed the original: %q", got)
+		}
+	}
+}
+
+func TestDeliveryReceiptRemainsUnconfirmedWithoutUpstreamResponse(t *testing.T) {
+	readBody := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		readBody <- string(body)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close()
+	}))
+	defer upstream.Close()
+	cfg := DefaultConfig()
+	cfg.CloudBaseURL = upstream.URL
+	log, _ := audit.New("")
+	rec := post(New(cfg, log).Handler(), "Explain goroutines", true)
+	if rec.Code != 502 || rec.Header().Get(deliveryHeader) != deliveryUnconfirmed {
+		t.Fatalf("unexpected receipt after connection failure: %d %v", rec.Code, rec.Header())
+	}
+	select {
+	case body := <-readBody:
+		if !strings.Contains(body, "Explain goroutines") {
+			t.Fatal("endpoint did not read the prompt")
+		}
+	default:
+		t.Fatal("endpoint did not read the request before closing")
+	}
+	events := log.Recent(1)
+	if len(events) != 1 || events[0].Delivery != deliveryUnconfirmed || events[0].Route != "cloud" {
+		t.Fatalf("unexpected audit metadata: %+v", events)
+	}
+}
+
 func TestRedactAndRestore(t *testing.T) {
 	h, cloud, local := setup(t)
 	in := "Call Ahmad on 0791234567 or ahmad@example.jo please"

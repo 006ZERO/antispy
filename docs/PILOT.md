@@ -17,6 +17,8 @@ For Docker Compose, follow the [token setup in the README](../README.md#run-it).
 
 With `strict_text` enabled, detected documents and text segments exceeding 6,000 UTF-8 bytes stay on the configured local route. If required checks fail, the gateway blocks cloud forwarding. Classifier decisions remain probabilistic.
 
+Chat's paperclip uploads one file to `POST /api/documents/extract` using multipart field `file`. This operator endpoint extracts text locally without calling a model. The user reviews the extracted text before Chat sends it as ordinary message content to `/v1/chat/completions`. Raw attachment fields remain unsupported in the Chat Completions API. PDF extraction requires Poppler on the server (included in the Docker images); DOCX and UTF-8 text/code extraction use the Go core. Uploaded files are limited to 2 MiB, extracted text to 256 KiB, and the pilot's lower HTTP limit still applies to both upload and subsequent JSON chat requests. PDF images and embedded objects are not inspected. See the [attachment workflow and limits](../README.md#attach-documents-in-chat).
+
 ## Pilot exit
 
 For each pilot, record install time, cases sent to the wrong route, protected values observed in the approved staging receiver, unnecessary restrictions, and response latency. Verify rollback with the operator. Use the most frequent blocker to choose the next integration. Publish only synthetic fixtures and approved aggregate results.

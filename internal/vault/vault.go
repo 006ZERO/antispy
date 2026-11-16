@@ -6,6 +6,8 @@ package vault
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/gju-team/antispy/internal/detect"
@@ -15,22 +17,45 @@ type Vault struct {
 	byPH     map[string]string // "[PHONE_1]" -> real value
 	byVal    map[string]string // type+value -> "[PHONE_1]"
 	counters map[string]int
+	next     map[string]int
+	reserved map[string]bool
 	order    []string
 }
 
-func New() *Vault {
-	return &Vault{byPH: map[string]string{}, byVal: map[string]string{}, counters: map[string]int{}}
+var placeholderPattern = regexp.MustCompile(`\[[A-Z][A-Z0-9_]*_[0-9]+\]`)
+
+func New(texts ...string) *Vault {
+	v := &Vault{
+		byPH: map[string]string{}, byVal: map[string]string{},
+		counters: map[string]int{}, next: map[string]int{}, reserved: map[string]bool{},
+	}
+	for _, text := range texts {
+		for _, token := range placeholderPattern.FindAllString(text, -1) {
+			v.reserved[token] = true
+		}
+	}
+	return v
 }
 
 func (v *Vault) Len() int { return len(v.byPH) }
+
+// PlaceholderCounts reports distinct placeholders by entity type.
+func (v *Vault) PlaceholderCounts() map[string]int { return maps.Clone(v.counters) }
 
 func (v *Vault) placeholder(typ, val string) string {
 	key := typ + "\x00" + val
 	if ph, ok := v.byVal[key]; ok {
 		return ph // same value -> same placeholder, so the model can reason about it
 	}
+	var ph string
+	for {
+		v.next[typ]++
+		ph = fmt.Sprintf("[%s_%d]", typ, v.next[typ])
+		if !v.reserved[ph] {
+			break
+		}
+	}
 	v.counters[typ]++
-	ph := fmt.Sprintf("[%s_%d]", typ, v.counters[typ])
 	v.byVal[key] = ph
 	v.byPH[ph] = val
 	v.order = append(v.order, ph)

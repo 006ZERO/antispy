@@ -43,6 +43,11 @@ func parseTextReply(body []byte, streaming bool) (map[string]any, bool) {
 			if value != nil && !validUsage(value) {
 				return nil, false
 			}
+		case "obfuscation":
+			if _, ok := value.(string); !streaming || !ok {
+				return nil, false
+			}
+			delete(obj, key) // Provider padding carries no answer text.
 		default:
 			return nil, false
 		}
@@ -121,6 +126,20 @@ func validTextChoice(choice map[string]any, messageKey string) bool {
 			if _, ok := value.(string); !ok && value != nil {
 				return false
 			}
+		case "refusal":
+			if value != nil && value != "" {
+				return false
+			}
+		case "annotations":
+			items, ok := value.([]any)
+			if value != nil && (!ok || len(items) != 0) {
+				return false
+			}
+		case "audio", "function_call", "tool_calls":
+			if value != nil {
+				return false
+			}
+			delete(message, key)
 		default:
 			return false
 		}

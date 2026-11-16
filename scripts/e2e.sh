@@ -52,7 +52,7 @@ read_reply() {
 case_() {
   local name=$1 want_action=$2 want_route=$3 stream=$4 prompt=$5
   shift 5
-  local request action route capture received reply status ok=1 pair placeholder original
+  local request action route delivery capture received reply status ok=1 pair placeholder original
   curl --noproxy '*' -fsS -X POST -H 'X-Antispy-Demo: reset' "$cloud/api/reset"
   request=$(jq -nc --arg text "$prompt" --argjson stream "$stream" \
     '{model:"demo",stream:$stream,messages:[{role:"user",content:$text}]}')
@@ -60,10 +60,16 @@ case_() {
     -H 'Content-Type: application/json' -d "$request" "$proxy/v1/chat/completions")
   action=$(awk 'tolower($1)=="x-antispy-action:"{gsub(/\r/,"",$2);print $2}' "$tmp/headers")
   route=$(awk 'tolower($1)=="x-antispy-route:"{gsub(/\r/,"",$2);print $2}' "$tmp/headers")
+  delivery=$(awk 'tolower($1)=="x-antispy-delivery:"{gsub(/\r/,"",$2);print $2}' "$tmp/headers")
   capture=$(curl --noproxy '*' -fsS "$cloud/api/received")
   received=$(jq -r '.messages[].text' <<<"$capture")
 
   [[ "$action" == "$want_action" && "$route" == "$want_route" ]] || ok=0
+  if [[ "$want_route" == none ]]; then
+    [[ "$delivery" == not_sent ]] || ok=0
+  else
+    [[ "$delivery" == upstream_responded ]] || ok=0
+  fi
   if [[ "$want_route" == cloud ]]; then
     [[ "$status" == 200 && $(jq '.requests' <<<"$capture") == 1 ]] || ok=0
     reply=$(read_reply "$stream")
@@ -89,7 +95,7 @@ case_() {
     printf 'PASS  %s (%s / %s)\n' "$name" "$action" "$route"
     passed=$((passed + 1))
   else
-    printf 'FAIL  %s (expected %s / %s, got %s / %s, HTTP %s)\n' "$name" "$want_action" "$want_route" "${action:-missing}" "${route:-missing}" "$status" >&2
+    printf 'FAIL  %s (expected %s / %s, got %s / %s, delivery %s, HTTP %s)\n' "$name" "$want_action" "$want_route" "${action:-missing}" "${route:-missing}" "${delivery:-missing}" "$status" >&2
     failed=$((failed + 1))
   fi
 }
@@ -121,6 +127,27 @@ for run in 1 2; do
   case_ "showcase $run · payroll" ROUTE_LOCAL local "$stream" "$payroll"
   case_ "showcase $run · private key" BLOCK none "$stream" "$private_key"
 done
+
+# Exercise the same two-step flow as Chat: extract, then submit inspected text.
+# Extraction alone must leave the independent receiver count unchanged.
+extract_() {
+  local filename=$1 content=$2 before after extracted
+  printf '%s' "$content" > "$tmp/$filename"
+  before=$(curl --noproxy '*' -fsS "$cloud/api/received" | jq '.requests')
+  extracted=$(curl --noproxy '*' -fsS --max-time 15 -F "file=@$tmp/$filename" "$proxy/api/documents/extract" | jq -er '.text')
+  after=$(curl --noproxy '*' -fsS "$cloud/api/received" | jq '.requests')
+  [[ "$before" == "$after" ]] || { echo 'FAIL extraction sent a cloud request' >&2; return 1; }
+  printf 'Summarize this document.\n\nDocument text:\n%s' "$extracted"
+}
+uploaded=$(extract_ record.txt "$arabic")
+case_ 'uploaded text · JSON redaction and restoration' REDACT cloud false "$uploaded" \
+  '[PHONE_1]=٠٧٩١٢٣٤٥٦٧' '[JO_NATIONAL_ID_1]=٩٨٦١٠١٢٣٤٥'
+case_ 'uploaded text · streaming redaction and restoration' REDACT cloud true "$uploaded" \
+  '[PHONE_1]=٠٧٩١٢٣٤٥٦٧' '[JO_NATIONAL_ID_1]=٩٨٦١٠١٢٣٤٥'
+uploaded=$(extract_ payroll.csv "$payroll")
+case_ 'uploaded payroll stays local' ROUTE_LOCAL local false "$uploaded"
+uploaded=$(extract_ secret.py 'API_KEY = "AKIAIOSFODNN7EXAMPLE"')
+case_ 'uploaded code with credential blocks' BLOCK none true "$uploaded"
 
 if [[ "$mode" == --offline ]]; then
   echo 'Skipped 4 model-dependent checks. Local answers and checks are simulated.'

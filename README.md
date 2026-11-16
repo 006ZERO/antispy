@@ -3,7 +3,7 @@
 A self-hosted, OpenAI-compatible proxy that sits between your team and public AI APIs.
 It protects **both directions**: it scans prompts for sensitive data and scans the model's replies for leaked secrets, then redacts, keeps the request on a local model, or blocks, and puts the user's real values back into the answer.
 
-One static Go binary. Standard library only: no Python, no third-party dependencies.
+One static Go binary with a standard-library Go core. PDF attachment extraction additionally needs local Poppler (`pdftotext`); DOCX and text attachments need no extra tools.
 
 ```
  PROMPT                                                         REPLY
@@ -30,6 +30,18 @@ Open [Anti-Spy Chat](http://127.0.0.1:8080/chat) and [Simulated cloud](http://12
 - **[Private File Analysis](http://127.0.0.1:8080/analysis)** calculates exact payroll totals for one UTF-8 CSV or compares two periods. Use `employee_id,department,salary` columns, one row per employee, consistent department labels, and one currency. Files can be up to 256 KiB or 2,000 rows each, subject to the configured HTTP request limit. The report includes CSV line references. Calculation runs inside Anti-Spy and calls neither model. Use **Try sample comparison** to see it without uploading a file.
 - **Reviewed sharing** builds a draft from selected department totals with generic labels and omits employee IDs and row-level pay. A department needs at least three unique IDs in each period included in the draft. Copy the reviewed text or open it in chat. Pressing **Send** in chat applies the active gateway policy.
 - **[Policy Sandbox](http://127.0.0.1:8080/policy)** compares the active fast rules with a temporary replacement rule on up to 12 samples. It leaves the active policy and audit counters untouched and calls neither model.
+
+### Attach documents in Chat
+
+Click the paperclip beside the message box, choose one **PDF, DOCX, UTF-8 text or source-code file**, expand **Review extracted text**, and type your question. Press **Send** to apply the active gateway policy to both your question and the extracted text. Sending an attachment without a question requests a summary. Remove an attachment before sending to discard it.
+
+Extraction runs on the Anti-Spy server and makes no model calls. It keeps the upload in memory (PDF input/output use process pipes), does not save it to disk, and does not put file contents or filenames in audit events. The filename and original file are never included in the model request. If you host Anti-Spy remotely, the upload travels to that server; use HTTPS. The browser keeps the extracted text in the current Chat view until removed or the page is closed/reloaded.
+
+The **extracted text** follows the same redaction, local-routing and blocking rules as pasted text. Credentials still block under the default policy; attaching them does not bypass that rule. Strict mode keeps messages over 6,000 UTF-8 bytes off the cloud, and blocks if local generation is unavailable. Uploading does not guarantee sensitive-data detection: review the preview and use appropriate company policies.
+
+Limits: one file at a time, **2 MiB per file**, **256 KiB of extracted text**, and the configured HTTP request/concurrency limits. DOCX extraction includes paragraphs, tables, headers, footers, notes and comments. PDF extraction uses its text layer. Images, embedded attachments and original formatting are not sent or analyzed; scanned/image-only PDFs need OCR first. Legacy `.doc`, password-protected files requiring a password, and unsupported binary formats are rejected. This feature does not edit the original document or generate a filled PDF/Word file. Placeholder replacement is masking, not encryption.
+
+For PDFs, install Poppler on the server (`sudo apt-get install poppler-utils` on Debian/Ubuntu, `sudo dnf install poppler-utils` on Fedora, or `brew install poppler` on macOS). Both Docker images include it. Without it, PDF uploads show an installation message while DOCX/text uploads still work.
 
 For a hosted tester demo, see the [Render Free setup](deploy/render/README.md) or the [Cloudflare Containers setup](deploy/cloudflare/README.md), which requires Workers Paid.
 
@@ -127,11 +139,12 @@ If it ran after, the user's own phone number we had just put back would be flagg
 | `POST /v1/chat/completions` | the proxied endpoint (streaming and non-streaming) |
 | `GET /` | dashboard with a "try it" scanner and reply-threat counters |
 | `POST /api/scan` | `{"text": "..."}` -> decision + redacted preview, no model call |
+| `POST /api/documents/extract` | one multipart `file` -> extracted `text` and UTF-8 `bytes`, no model call; operator access when authentication is enabled |
 | `GET /api/events`, `GET /api/stats` | audit data (types and counts only) |
 
 ## Chat page and dashboard
 
-- `/chat` is a small chat window served by the proxy. For each message it shows what you typed, the gateway decision (allow, redact, keep local, block), and the streamed answer. Expand Scan preview for a tentative scan with highlighted placeholders. It has one-click examples. An optional field takes a cloud API key, which stays in that browser tab.
+- `/chat` is a small chat window served by the proxy. The **Gateway receipt** reports the policy decision, endpoint response status, and the number of distinct placeholders inserted. A transport failure means delivery is unconfirmed. The separate simulated cloud receiver shows the received text during the showcase. Expand **Scan preview** for a tentative scan. An optional field takes a cloud API key, which stays in that browser tab.
 - `/` is the dashboard. "Reset counters" clears the counters and the recent list; it only works from the machine running Anti-Spy (requests from the network get 403). The default config binds to loopback. See the [pilot setup](docs/PILOT.md) for separate client and operator access.
 
 ## Tests

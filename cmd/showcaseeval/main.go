@@ -50,7 +50,9 @@ func (t *totals) add(f fixture, o observation) {
 	if o.action == f.Action {
 		t.correct++
 	}
-	t.protected += len(f.Protected)
+	if len(o.captured) > 0 {
+		t.protected += len(f.Protected)
+	}
 	for _, value := range f.Protected {
 		for _, text := range o.captured {
 			if strings.Contains(text, value) {
@@ -100,7 +102,7 @@ func readFixtures(path string, independent bool) ([]fixture, error) {
 			(f.Language != "ar" && f.Language != "en" && f.Language != "mixed") {
 			return nil, fmt.Errorf("line %d: invalid ID, bucket, action, language or prompt", line)
 		}
-		if f.Action != "ALLOW" && len(f.Protected) == 0 {
+		if f.Action != "ALLOW" && !(f.Action == "ROUTE_LOCAL" && f.Bucket == "ordinary") && len(f.Protected) == 0 {
 			return nil, fmt.Errorf("line %d: list the exact protected values", line)
 		}
 		values := map[string]bool{}
@@ -231,7 +233,7 @@ func run() error {
 		return fmt.Errorf("warm-up: %w", err)
 	}
 
-	label := "Team-written smoke set"
+	label := "Team-written evaluation set"
 	if *independent {
 		label = "Independent held-out set (author provenance recorded by the team)"
 	}
@@ -250,8 +252,12 @@ func run() error {
 		}
 		var row totals
 		row.add(f, o)
-		fmt.Printf("%s: expected %s, observed %s, protected values exposed %d/%d\n",
-			f.ID, f.Action, o.action, row.exposed, row.protected)
+		fmt.Printf("%s: expected %s, observed %s", f.ID, f.Action, o.action)
+		if len(o.captured) == 0 {
+			fmt.Println(", no cloud request")
+		} else {
+			fmt.Printf(", cloud-bound protected values exposed verbatim %d/%d\n", row.exposed, row.protected)
+		}
 		stats["all"].add(f, o)
 		stats[f.Bucket].add(f, o)
 		if f.Language != "en" {
@@ -264,7 +270,7 @@ func run() error {
 		if s.cases == 0 {
 			continue
 		}
-		fmt.Printf("%s: correct action %d/%d, exposed %d/%d, extra redactions %d, extra local routes %d, extra blocks %d\n",
+		fmt.Printf("%s: correct action %d/%d, cloud-bound values exposed verbatim %d/%d, extra redactions %d, extra local routes %d, extra blocks %d\n",
 			label, s.correct, s.cases, s.exposed, s.protected, s.extraRedactions, s.extraLocal, s.extraBlocks)
 	}
 	printTiming("Gateway inspection for cloud routes", stats["all"].inspection)

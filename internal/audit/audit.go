@@ -15,6 +15,7 @@ type Event struct {
 	User         string         `json:"user"`
 	Action       string         `json:"action"`
 	Route        string         `json:"route"` // cloud | local | none
+	Delivery     string         `json:"delivery,omitempty"`
 	Entities     map[string]int `json:"entities"`
 	Total        int            `json:"total"`
 	DetectMicros int64          `json:"detect_us"`

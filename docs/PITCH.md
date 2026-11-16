@@ -20,7 +20,9 @@ Run `scripts/showcase.sh` on the demo laptop with Ollama and `qwen2.5:7b` ready.
 | 65–80 s | Send **Private key fixture** | “Policy blocked the synthetic key. The receiver count stayed the same.” |
 | 80–90 s | Show the aggregate dashboard | “The dashboard records detection types, actions, routes and timing. It keeps prompt values out of the audit trail.” |
 
-Use **Clean question** and **Company code name** as Q&A examples. For a recovery example, send the **API key fixture**, then click **Edit and retry**. Show the placeholder in the editor and point out that the receiver count stays flat until you press **Send**. With `scripts/showcase.sh --offline`, label both models as simulated.
+Use **Clean question** and **Company code name** as Q&A examples. For a recovery example, send the **API key fixture**, then click **Edit and retry**. Show the masked key in the editor and review the remaining text before sending. The receiver count stays flat until you press **Send**. The **Gateway receipt** reports gateway metadata. The separate simulated cloud receiver shows the exact request text it received.
+
+Describe the main payroll scene as routing a marked internal document. Keep **Unmarked payroll** and **Arabic name** as real-Qwen examples. In the offline showcase both models are simulated, and contextual document and name detection are unavailable. The **Long ordinary prompt** preset shows the strict per-message 6,000-byte cap and the routing reason.
 
 ## Private file comparison
 
@@ -30,7 +32,8 @@ For Q&A, select Engineering and review the draft. It uses the label **Department
 
 ## Results and Q&A
 
-- **What has been tested?** All 11 offline end-to-end checks passed, including two runs of the showcase. The six-case team smoke set exposed 0 of 7 listed protected values at the receiver. The two Arabic or mixed-digit cases exposed 0 of 3. The local model was simulated in these runs.
+- **What has been tested?** None of the four listed protected values in cloud-bound cases appeared verbatim at the receiver in the six-case, team-written offline smoke set. The marked payroll and synthetic key cases sent zero cloud requests. The offline showcase used simulated models.
+- **What did the real model add?** The 19-case end-to-end suite passed with local Qwen 2.5 7B and a simulated cloud. A separate seven-case team evaluation matched all seven expected actions. Both unmarked payroll examples stayed local, and the four listed name and organization values in cloud-bound examples were absent verbatim. The sample is team-written.
 - **Can it miss data?** Yes. Model classifications can be wrong even when the response format is valid. Public documents can also be routed locally. Strict mode blocks failures to complete required checks and keeps segments over 6,000 UTF-8 bytes local.
 - **What happens if Ollama is down?** A request needing detection or local generation stays away from the cloud in strict mode. The chat shows the error.
 - **How do companies use it?** A supported Chat Completions client points at the self-hosted gateway. Local routing and detection use Ollama or a compatible local server. The pilot config adds separate operator and client credentials, limits, and bounded in-memory event retention.
@@ -41,5 +44,5 @@ For Q&A, select Engineering and review the draft. It uses the label **Department
 - **Demo owner** runs the two-window setup and checks the screen layout. **Gateway owner** runs `go test -race ./...` and `scripts/e2e.sh` with Ollama on the demo laptop. **Evaluation owner** collects and freezes the outside-authored fixtures. **Pitch owner** confirms timing, rubric and display setup with organizers.
 - Run two timed rehearsals with outside viewers. Ask each viewer which values were hidden, which document stayed local and which request was blocked. Note any confusion and rehearse the revised explanation.
 - Test the live setup and local video on the primary and backup machines with Wi-Fi disabled. Warm the real model with a short chat request, then reset the counters.
-- The updated deck uses verified offline results. Replace them with real-model results once measured and label each dataset by its authorship. Add the GitHub URL only after a signed-out browser can open it.
+- Label each dataset by its authorship and identify the simulated receiver and models in the results. Verify that a signed-out browser can open the GitHub URL.
 - Keep a passing build available. Rerun the affected checks and all three demo scenes after any last-minute change.

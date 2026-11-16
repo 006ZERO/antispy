@@ -31,7 +31,7 @@ body {
 button, input, textarea { font: inherit; }
 a { color: var(--blue); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
-main { min-height: 0; overflow-y: auto; }
+main { position: relative; min-height: 0; overflow-y: auto; }
 #log { width: min(760px, 100% - 32px); margin: 0 auto; padding: 96px 0 16px; }
 .empty {
   position: absolute;
@@ -158,6 +158,19 @@ textarea::placeholder { color: #93939c; }
 }
 .send:hover { box-shadow: inset 0 0 0 1px #a8bbff, inset 0 0 13px #6083ff, 0 0 8px #6486fa88; }
 .send:disabled { opacity: .66; cursor: default; }
+.attach {
+  display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 40px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer;
+}
+.attach:hover { color: var(--ink); background: #37373b; }
+.attach:disabled { opacity: .5; cursor: default; }
+.attachment { padding: 12px 16px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 16px; background: #242427; }
+.attachment .row { flex-wrap: nowrap; }
+#attachment-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .87rem; }
+.attachment p { margin: 6px 0; }
+.attachment details { margin-top: 8px; }
+.attachment .box, .document-text { max-height: 180px; overflow-y: auto; }
+#upload-status { margin: 6px 12px; }
 #draft-handoff { margin: 0 0 8px; }
 .card { background: #242427; border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
 .mute { color: var(--muted); font-size: .85rem; }
@@ -166,6 +179,7 @@ summary.lbl { cursor: pointer; }
 .box { margin: 0; padding: 10px 12px; background: var(--canvas); border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
 .ph { background: #414c77; border-radius: 4px; color: #e0e7ff; padding: 0 3px; }
 .cols { display: grid; gap: 12px; margin-top: 12px; }
+.receipt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; font-size: .87rem; }
 .badge { border: 1px solid currentColor; border-radius: 99px; padding: 1px 8px; font-size: .72rem; font-weight: 650; }
 .ALLOW { color: #9edabd; }
@@ -201,7 +215,16 @@ summary.lbl { cursor: pointer; }
 <div class="dock">
   <div class="dockin">
     <p id="draft-handoff" class="mute" role="status" hidden>Review the payroll draft, then press Send to submit it to the gateway.</p>
+    <section id="attachment" class="attachment" aria-label="Attached document" hidden>
+      <div class="row"><strong id="attachment-name"></strong><button id="remove-file" class="chip" type="button">Remove</button></div>
+      <p class="mute" id="attachment-info"></p>
+      <details><summary class="lbl">Review extracted text</summary><pre id="attachment-text" class="box" dir="auto"></pre></details>
+      <p class="mute">Images, embedded files and formatting are not included.</p>
+    </section>
+    <p id="upload-status" class="mute" role="status" aria-live="polite" hidden></p>
+    <input id="document-file" type="file" hidden accept=".pdf,.docx,.txt,.md,.csv,.json,.log,.py,.js,.ts,.tsx,.jsx,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.rs,.sh,.sql,.yaml,.yml,.html,.css,.xml,.toml,.ini,.env">
     <form class="composer" id="composer">
+      <button class="attach" id="attach-file" type="button" aria-label="Attach document" title="Attach PDF, DOCX, text or code (up to 2 MiB)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
       <textarea id="msg" rows="1" spellcheck="false" dir="auto" aria-label="Message" placeholder="Ask Anti-Spy anything…"></textarea>
       <button class="send" id="send" type="submit" aria-label="Send" title="Send"></button>
     </form>
@@ -211,12 +234,78 @@ summary.lbl { cursor: pointer; }
 <script>
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+let attachment = null;
+let extraction = null;
+let sending = false;
+
+function uploadStatus(text) {
+  $('upload-status').textContent = text;
+  $('upload-status').hidden = !text;
+}
+function clearAttachment() {
+  extraction?.abort();
+  extraction = null;
+  attachment = null;
+  $('document-file').value = '';
+  $('attachment').hidden = true;
+  if ($('empty')) $('empty').hidden = false;
+  $('attachment-name').textContent = '';
+  $('attachment-text').textContent = '';
+  $('attachment').querySelector('details').open = false;
+  $('msg').placeholder = 'Ask Anti-Spy anything…';
+  $('send').disabled = sending;
+  uploadStatus('');
+}
+$('attach-file').onclick = () => $('document-file').click();
+$('remove-file').onclick = () => { clearAttachment(); $('msg').focus(); };
+$('document-file').onchange = async () => {
+  const file = $('document-file').files[0];
+  if (!file || sending) return;
+  clearAttachment();
+  if (file.size > 2 * 1024 * 1024) {
+    uploadStatus('Choose a file no larger than 2 MiB.');
+    return;
+  }
+  const controller = new AbortController();
+  extraction = controller;
+  $('send').disabled = true;
+  $('attachment').hidden = false;
+  if ($('empty')) $('empty').hidden = true;
+  $('attachment-name').textContent = file.name;
+  $('attachment-info').textContent = 'Extracting on the Anti-Spy server. No model request has been sent.';
+  try {
+    const body = new FormData();
+    body.append('file', file);
+    const response = await fetch('/api/documents/extract', {method: 'POST', body, signal: controller.signal, cache: 'no-store'});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Could not extract this document.');
+    if (extraction !== controller) return;
+    attachment = {name: file.name, text: result.text};
+    $('attachment-text').textContent = result.text;
+    $('attachment-info').textContent = 'Ready · ' + result.bytes.toLocaleString() + ' bytes of text';
+    $('msg').placeholder = 'Ask about your document…';
+    uploadStatus('Your policy checks the extracted text when you send.');
+    $('msg').focus();
+  } catch (error) {
+    if (extraction !== controller) return;
+    clearAttachment();
+    uploadStatus(error.message || 'Could not extract this document.');
+  } finally {
+    if (extraction === controller) {
+      extraction = null;
+      $('send').disabled = sending;
+    }
+  }
+};
 
 const SAMPLES = [
-  ['Phone and ID', 'Call Ahmad on 0791234567 or ahmad@example.jo about ID 9861012345. Write a short reminder.'],
+  ['Phone and ID', 'Call 0791234567 or customer@example.jo about ID 9861012345. Write a short reminder.'],
   ['1 · Arabic phone and ID', 'اتصل على ٠٧٩١٢٣٤٥٦٧ بخصوص الرقم الوطني ٩٨٦١٠١٢٣٤٥.'],
-  ['2 · Payroll', 'INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Employee B earns JOD 1,900. Summarize in one sentence.'],
+  ['2 · Marked payroll', 'INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Employee B earns JOD 1,900. Summarize in one sentence.'],
   ['3 · Private key fixture', '-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----'],
+  ['Unmarked payroll · real model', 'Employee A earns JOD 1450 per month, Employee B earns JOD 1900, and Employee C earns JOD 1550. Summarize these salaries in one sentence.'],
+  ['Arabic name · real model', 'اكتب رسالة شكر قصيرة لزميلتي رنا النجار على مساعدتها في ترتيب الاجتماع.'],
+  ['Long ordinary prompt', 'Summarize these meeting suggestions in one sentence.\n' + 'Invite people with a clear agenda and set aside time for questions.\n'.repeat(110)],
   ['API key fixture', 'My request returns HTTP 401. Here is my API key: AKIAIOSFODNN7EXAMPLE. What should I check?'],
   ['Pasted code', 'Why is this slow? Answer in one sentence.\nfunc total(items []Item) float64 {\n    sum := 0.0\n    for _, it := range items {\n        sum += it.Price\n    }\n    return sum\n}'],
   ['Internal use only', 'INTERNAL USE ONLY. Rewrite our Q3 pricing plan so it sounds friendlier.'],
@@ -234,13 +323,6 @@ for (const [name, text] of SAMPLES) {
   $('chips').append(b);
 }
 
-const ROUTE_TEXT = {
-  ALLOW: 'Nothing sensitive found. Sent to the cloud AI as it is.',
-  REDACT: 'Sent with placeholders. Anti-Spy restores any placeholders returned in the answer.',
-  ROUTE_LOCAL: 'Routed to the local AI. The cloud received no request.',
-  BLOCK: 'Blocked. The cloud received no request.',
-};
-
 // shows text with [PHONE_1]-style placeholders highlighted (text nodes only, never HTML)
 function withPlaceholders(parent, text) {
   text.split(/(\[[A-Z_]+_\d+\])/).forEach((part, i) => {
@@ -248,10 +330,42 @@ function withPlaceholders(parent, text) {
   });
 }
 
-function setVerdict(card, action, extra) {
-  const v = card.querySelector('.verdict'); v.replaceChildren();
-  const b = el('span', 'badge ' + action, action.replace('_', ' ')); v.append(b, el('span', 'what', ROUTE_TEXT[action] || ''));
-  if (extra) card.querySelector('.why').textContent = extra;
+function setReceipt(receipt, response) {
+  const verdict = receipt.querySelector('.verdict');
+  const action = response.headers.get('X-Antispy-Action');
+  const route = response.headers.get('X-Antispy-Route');
+  const delivery = response.headers.get('X-Antispy-Delivery');
+  const placeholders = response.headers.get('X-Antispy-Placeholders');
+  const replacements = placeholders && placeholders !== 'none';
+  verdict.replaceChildren();
+  if (action) verdict.append(el('span', 'badge ' + action, action.replace('_', ' ')));
+  let message = 'Gateway delivery status unavailable.';
+  if (delivery === 'not_sent') {
+    message = 'No request was sent to a generation model.';
+  } else if (delivery === 'unconfirmed') {
+    if (route === 'cloud') message = 'Cloud delivery could not be confirmed.';
+    if (route === 'local') message = 'Local delivery could not be confirmed. No cloud generation request was sent.';
+  } else if (delivery === 'upstream_responded') {
+    if (route === 'local') message = 'Local model endpoint responded. No cloud generation request was sent.';
+    if (route === 'cloud') message = replacements
+      ? 'Cloud endpoint responded to the request with placeholders.'
+      : 'Cloud endpoint responded. No placeholders were inserted.';
+  }
+  verdict.append(el('span', 'what', message));
+  if (replacements) {
+    const names = { PHONE: 'phone', JO_NATIONAL_ID: 'Jordanian national ID', EMAIL: 'email' };
+    const summary = placeholders.split(',').map(entry => {
+      const [kind, count] = entry.split('=');
+      return (names[kind] || kind.toLowerCase().replaceAll('_', ' ')) + ' × ' + count;
+    });
+    receipt.querySelector('.why').textContent = 'Placeholders created: ' + summary.join(' · ');
+  } else {
+    const found = response.headers.get('X-Antispy-Entities');
+    if (found && found !== 'none') receipt.querySelector('.why').textContent = 'Detected: ' + found;
+  }
+  if (response.headers.get('X-Antispy-Reason') === 'inspection_limit') {
+    receipt.append(el('div', 'mute', 'One message exceeded 6,000 bytes, so strict mode ruled out cloud routing.'));
+  }
 }
 
 function updateComposer() {
@@ -261,14 +375,29 @@ function updateComposer() {
 }
 
 async function send() {
-  const text = $('msg').value.trim(); if (!text || $('send').disabled) return;
+  const prompt = $('msg').value.trim();
+  if ((!prompt && !attachment) || $('send').disabled) return;
+  const attached = attachment;
+  const text = attached ? (prompt || 'Summarize this document.') + '\n\nDocument text:\n' + attached.text : prompt;
+  sending = true;
+  clearAttachment();
+  $('attach-file').disabled = true;
   $('msg').value = ''; updateComposer(); $('draft-handoff').hidden = true; $('send').disabled = true; $('empty')?.remove();
 
   const card = el('div', 'card');
   card.append(el('p', 'lbl', 'You typed'));
   const typed = el('pre', 'box', text); typed.dir = 'auto'; card.append(typed);
-  const verdict = el('div', 'verdict'); verdict.style.marginTop = '12px'; verdict.append(el('span', 'mute', 'Checking…'));
-  card.append(verdict, el('div', 'mute why'));
+  if (attached) {
+    typed.textContent = prompt || 'Summarize this document.';
+    const source = el('details');
+    source.append(el('summary', 'lbl', 'Attached: ' + attached.name));
+    const original = el('pre', 'box document-text', attached.text); original.dir = 'auto';
+    source.append(original); card.append(source);
+  }
+  const receipt = el('div', 'receipt');
+  const verdict = el('div', 'verdict', 'Checking…'); verdict.setAttribute('role', 'status');
+  receipt.append(el('p', 'lbl', 'Gateway receipt'), verdict, el('div', 'mute why'));
+  card.append(receipt);
   const cols = el('div', 'cols'); card.append(cols);
   const seen = el('details'); seen.append(el('summary', 'lbl', 'Scan preview'));
   const seenBox = el('pre', 'box', 'Checking…'); seen.append(seenBox);
@@ -300,19 +429,15 @@ async function send() {
     const resp = await fetch('/v1/chat/completions', { method: 'POST', headers,
       body: JSON.stringify({ model: 'gpt-4o', stream: true, messages: [{ role: 'user', content: text }] }) });
     const action = resp.headers.get('X-Antispy-Action'), route = resp.headers.get('X-Antispy-Route');
-    if (action) {
+    setReceipt(receipt, resp);
+    if (action === 'BLOCK') {
       const found = resp.headers.get('X-Antispy-Entities');
-      setVerdict(card, action, found ? 'Detected: ' + found : '');
-      if (action === 'BLOCK') {
-        repLbl.textContent = 'Anti-Spy';
-        if (/(?:^|,)(?:API_KEY|PRIVATE_KEY)=/.test(found || '')) {
-          typed.textContent = 'Message hidden because it contains a credential.';
-          card.querySelector('.verdict .what').textContent = 'Anti-Spy blocked this credential.';
-          seen.hidden = true;
-        }
+      repLbl.textContent = 'Anti-Spy';
+      if (/(?:^|,)(?:API_KEY|PRIVATE_KEY)=/.test(found || '')) {
+        typed.textContent = 'Message hidden because it contains a credential.';
+        card.querySelector('.document-text')?.parentElement.remove();
+        seen.hidden = true;
       }
-    } else {
-      verdict.textContent = 'No gateway decision returned.';
     }
     if (!resp.ok) {
       let msg = 'Request failed (' + resp.status + ').';
@@ -329,7 +454,7 @@ async function send() {
           } else {
             editor.value = error.retry_draft;
             updateComposer();
-            status.textContent = 'Review the draft, then press Send.';
+            status.textContent = 'The API key was masked. Check the rest of the draft before sending.';
           }
           editor.focus();
         };
@@ -369,10 +494,10 @@ async function send() {
     if (cut) repBox.textContent = out + '\n[reply stopped: it contained a secret]';
     if (!out && !cut) repBox.textContent = '(empty answer)';
   } catch (e) {
-    if (verdict.textContent === 'Checking…') verdict.textContent = 'No gateway decision returned.';
+    if (verdict.textContent === 'Checking…') verdict.textContent = 'Gateway delivery status unavailable.';
     repBox.textContent = 'Could not complete the request.';
   }
-  finally { $('send').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
+  finally { sending = false; $('send').disabled = false; $('attach-file').disabled = false; card.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
 }
 
 try {
