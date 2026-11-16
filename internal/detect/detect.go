@@ -52,7 +52,7 @@ func New() *Engine {
 // NewWithOptions builds an Engine, validating every custom rule.
 func NewWithOptions(o Options) (*Engine, error) {
 	e := &Engine{
-		detectors: []detector{scanSecrets, scanIDs, scanContact, scanFinancial},
+		detectors: []detector{scanSecrets, scanIDs, scanContact, scanFinancial, scanAcademic},
 		flags:     map[string]bool{},
 	}
 	rules := append(append([]CustomRule{}, builtinMarkers...), o.Custom...)

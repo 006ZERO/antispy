@@ -12,6 +12,7 @@ const (
 	TypeAPIKey       = "API_KEY"
 	TypePassword     = "PASSWORD"
 	TypeNationalID   = "JO_NATIONAL_ID"
+	TypeStudentID    = "STUDENT_ID"
 	TypePassport     = "PASSPORT"
 	TypePhone        = "PHONE"
 	TypeEmail        = "EMAIL"

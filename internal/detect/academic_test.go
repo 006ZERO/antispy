@@ -1,0 +1,40 @@
+package detect
+
+import "testing"
+
+func TestAcademicCoverPages(t *testing.T) {
+	for _, tc := range []struct{ text, name, id string }{
+		{"Assignment 1\nStudent Name: Ahmad Khalil\nUniversity ID: 202412345\nCourse: Physics", "Ahmad Khalil", "202412345"},
+		{"Name:\nRana Al-Najjar\nStudent ID:\nS2024-12345", "Rana Al-Najjar", "S2024-12345"},
+		{"اسم الطالب: أحمد الخليل\nالرقم الجامعي: ٢٠٢٤١٢٣٤٥", "أحمد الخليل", "٢٠٢٤١٢٣٤٥"},
+		{"اسم الطالبة:\nرنا النجار\nرقم الطالبة:\n۲۰۲۴۱۲۳۴۵", "رنا النجار", "۲۰۲۴۱۲۳۴۵"},
+		{"Name: Ahmad Khalil   Student ID: 202412345", "Ahmad Khalil", "202412345"},
+	} {
+		fs := New().Scan(tc.text)
+		foundName, foundID := false, false
+		for _, f := range fs {
+			if f.Type == TypePerson && f.Value == tc.name {
+				foundName = true
+			}
+			if f.Type == TypeStudentID && f.Value == tc.id {
+				foundID = true
+			}
+			if f.Value != tc.text[f.Start:f.End] {
+				t.Fatal("invalid original span")
+			}
+		}
+		if !foundName || !foundID {
+			t.Errorf("missing academic identity in %q: %+v", tc.text, fs)
+		}
+	}
+}
+
+func TestAcademicFalsePositiveGuards(t *testing.T) {
+	for _, text := range []string{"Explain how student ID validation works.", "University ID: example", "Course: Physics\nAssignment number: 123456", "Name: [your name]\nStudent ID: ______", "Name: Student ID: 202412345"} {
+		for _, f := range New().Scan(text) {
+			if f.Type == TypePerson || f.Type == TypeStudentID && text != "Name: Student ID: 202412345" {
+				t.Errorf("unexpected finding in %q: %+v", text, f)
+			}
+		}
+	}
+}

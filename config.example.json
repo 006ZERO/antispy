@@ -12,7 +12,7 @@
       { "types": ["PRIVATE_KEY", "API_KEY"], "action": "BLOCK" },
       { "types": ["PASSWORD", "IBAN", "CREDIT_CARD"], "action": "ROUTE_LOCAL" },
       { "types": ["SOURCE_CODE", "FINANCIAL_DOC", "LEGAL_DOC", "HR_RECORD", "CONFIDENTIAL_MARKER"], "action": "ROUTE_LOCAL" },
-      { "types": ["JO_NATIONAL_ID", "PASSPORT", "PHONE", "EMAIL"], "action": "REDACT" }
+      { "types": ["JO_NATIONAL_ID", "STUDENT_ID", "PERSON_NAME", "PASSPORT", "PHONE", "EMAIL"], "action": "REDACT" }
     ]
   },
   "custom_rules": [

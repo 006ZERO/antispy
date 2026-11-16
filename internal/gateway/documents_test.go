@@ -204,3 +204,33 @@ func TestUploadRejectsIncompleteAndMultipleParts(t *testing.T) {
 		t.Fatal("malformed upload called local model")
 	}
 }
+
+func TestUploadedAssignmentIdentitiesRedacted(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, text := range []string{
+			"Assignment 1\nStudent Name: Ahmad Khalil\nUniversity ID: 202412345\nWritten by Ahmad Khalil. Solve problem one.",
+			"واجب جامعي\nاسم الطالب: أحمد الخليل\nالرقم الجامعي: ٢٠٢٤١٢٣٤٥\nعمل أحمد الخليل",
+		} {
+			h, cloud, _ := setup(t)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, uploadRequest(t, "assignment.txt", []byte(text)))
+			var extracted struct{ Text string }
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &extracted) != nil {
+				t.Fatal("upload failed")
+			}
+			result := post(h, "Help with this assignment.\n"+extracted.Text, stream)
+			if result.Code != 200 || result.Header().Get("X-Antispy-Action") != "REDACT" {
+				t.Fatalf("unexpected result: %d %v", result.Code, result.Header())
+			}
+			captured, n := cloud.seen()
+			if n != 1 || !strings.Contains(captured, "[PERSON_NAME_1]") || !strings.Contains(captured, "[STUDENT_ID_1]") {
+				t.Fatal("missing academic placeholders")
+			}
+			for _, value := range []string{"Ahmad Khalil", "202412345", "أحمد الخليل", "٢٠٢٤١٢٣٤٥"} {
+				if strings.Contains(captured, value) {
+					t.Fatal("academic identity reached cloud")
+				}
+			}
+		}
+	}
+}

@@ -79,6 +79,7 @@ The gateway reports decisions using `X-Antispy-Action`, `X-Antispy-Route`, and `
 | `API_KEY` | AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT patterns; `api_key = "..."` assignments; long high-entropy tokens |
 | `PASSWORD` | `password = ...` assignments (ignores `os.Getenv(...)`, `YOUR_KEY_HERE`, etc.) |
 | `JO_NATIONAL_ID` | 10 digits, not starting with 0, with an ID keyword (English/Arabic) nearby, or the `9xxxxxxxxx` shape |
+| `STUDENT_ID`, labeled `PERSON_NAME` | English/Arabic assignment labels such as `Student Name:`, `Name:`, `University ID:`, `اسم الطالب:` and `الرقم الجامعي:`; repeated exact values are masked too. Unlabeled names still need the semantic tier. Image-only PDFs need OCR. |
 | `PASSPORT` | alphanumeric 7-9 chars next to the word passport / جواز |
 | `PHONE` | Jordanian mobile formats and international `+...` numbers |
 | `EMAIL`, `IBAN` (mod-97), `CREDIT_CARD` (Luhn) | pattern + checksum |
