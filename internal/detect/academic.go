@@ -11,9 +11,9 @@ import (
 // Match values only; never redact the surrounding assignment or field labels.
 var academicID = regexp.MustCompile(`(?im)(?:^|[^\pL\pN_])(?:student[ \t]*(?:id|number|no\.?|#)|university[ \t]*(?:id|number|no\.?)|uni[ \t]*id|registration[ \t]*(?:number|no\.?)|الرقم[ \t]+الجامعي|رقم[ \t]+(?:الطالب|الطالبة|القيد)|الرقم[ \t]+الطلابي)(?:[ \t]*(?:number|no\.?))?[ \t]*[:：=#-]?[ \t]*(?:\r?\n[ \t]*)?([A-Z0-9][A-Z0-9/-]{3,23})`)
 var academicName = regexp.MustCompile(`(?im)(?:^|[\n\r\t])[ \t]*(?:student[ \t]+name|full[ \t]+name|name|submitted[ \t]+by|prepared[ \t]+by|اسم[ \t]+(?:الطالب|الطالبة)|الاسم(?:[ \t]+الكامل)?)[ \t]*[:：=][ \t]*(?:\r?\n[ \t]*)?([^\r\n\t]+)`)
-var shortAcademicID = regexp.MustCompile(`(?im)(?:^|[\n\r\t])[ \t]*(?:id|id[ \t]+number|الرقم)[ \t]*[:：=#][ \t]*(?:\r?\n[ \t]*)?([A-Z0-9][A-Z0-9/-]{3,23})`)
+var shortAcademicID = regexp.MustCompile(`(?im)(?:^|[^\pL\pN_])[ \t]*(?:id|id[ \t]+number|الرقم)[ \t]*[:：=#][ \t]*(?:\r?\n[ \t]*)?([A-Z0-9][A-Z0-9/-]{3,23})`)
 var academicContext = regexp.MustCompile(`(?i)assignment|university|student|اسم[ \t]+الطالب|واجب|جامعة|جامعي`)
-var nextAcademicField = regexp.MustCompile(`(?i)[ \t]+(?:student[ \t]*(?:id|number|no)|university[ \t]*id|uni[ \t]*id|course|section|date|الرقم[ \t]+الجامعي|رقم[ \t]+الطالب|الشعبة|المادة)[ \t]*[:：=#]`)
+var nextAcademicField = regexp.MustCompile(`(?i)[ \t]+(?:id(?:[ \t]+number)?|student[ \t]*(?:id|number|no)|university[ \t]*id|uni[ \t]*id|course|section|date|الرقم[ \t]+الجامعي|رقم[ \t]+الطالب|الشعبة|المادة)[ \t]*[:：=#]`)
 
 func scanAcademic(text string) []Finding {
 	var out []Finding
@@ -52,7 +52,7 @@ func scanAcademic(text string) []Finding {
 		}
 		// Do not treat a following form label or a blank template as a name.
 		lower := strings.ToLower(value)
-		if lower == "student id" || lower == "student name" || lower == "full name" || lower == "your name" {
+		if lower == "student" || lower == "university" || lower == "student id" || lower == "student name" || lower == "full name" || lower == "your name" {
 			continue
 		}
 		s += strings.Index(text[s:e], value)

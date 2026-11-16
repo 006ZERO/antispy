@@ -149,7 +149,7 @@ case_ 'uploaded payroll stays local' ROUTE_LOCAL local false "$uploaded"
 uploaded=$(extract_ secret.py 'API_KEY = "AKIAIOSFODNN7EXAMPLE"')
 case_ 'uploaded code with credential blocks' BLOCK none true "$uploaded"
 
-uploaded=$(extract_ assignment.txt $'Assignment 1\nStudent Name: Ahmad Khalil\nUniversity ID: 202412345\nPrepared for physics class.')
+uploaded=$(extract_ assignment.txt $'Assignment 1\nName: Ahmad Khalil                                             ID: 202412345\nPrepared for physics class.')
 case_ 'uploaded assignment identity' REDACT cloud true "$uploaded" \
   '[PERSON_NAME_1]=Ahmad Khalil' '[STUDENT_ID_1]=202412345'
 

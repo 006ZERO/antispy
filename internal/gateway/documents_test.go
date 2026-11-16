@@ -209,6 +209,7 @@ func TestUploadedAssignmentIdentitiesRedacted(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		for _, text := range []string{
 			"Assignment 1\nStudent Name: Ahmad Khalil\nUniversity ID: 202412345\nWritten by Ahmad Khalil. Solve problem one.",
+			"Assignment 1\nName: Ahmad Khalil                                             ID: 202412345\nWrite a shell command.",
 			"واجب جامعي\nاسم الطالب: أحمد الخليل\nالرقم الجامعي: ٢٠٢٤١٢٣٤٥\nعمل أحمد الخليل",
 		} {
 			h, cloud, _ := setup(t)

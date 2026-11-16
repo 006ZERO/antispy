@@ -9,6 +9,8 @@ func TestAcademicCoverPages(t *testing.T) {
 		{"اسم الطالب: أحمد الخليل\nالرقم الجامعي: ٢٠٢٤١٢٣٤٥", "أحمد الخليل", "٢٠٢٤١٢٣٤٥"},
 		{"اسم الطالبة:\nرنا النجار\nرقم الطالبة:\n۲۰۲۴۱۲۳۴۵", "رنا النجار", "۲۰۲۴۱۲۳۴۵"},
 		{"Name: Ahmad Khalil   Student ID: 202412345", "Ahmad Khalil", "202412345"},
+		{"German Jordanian University\nOperating Systems Lab\nAssignment 1\nName: Dana Haddad                                             ID: 20241234567\nWrite the command that does the following task:", "Dana Haddad", "20241234567"},
+		{"Assignment 1\nName: Dana Haddad ID: 20241234567", "Dana Haddad", "20241234567"},
 	} {
 		fs := New().Scan(tc.text)
 		foundName, foundID := false, false
