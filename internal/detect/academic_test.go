@@ -40,3 +40,22 @@ func TestAcademicFalsePositiveGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationTableIdentityValues(t *testing.T) {
+	for _, text := range []string{
+		"طلب تحويل مسار الخطة الدراسية\nاسم الطالب (الرباعي): أحمد الخليل\nالرقم الجامعي: ٢٠٢٤١٢٣٤٥",
+		"طلب تحويل مسار الخطة الدراسية\n\u202b\u202aDana Haddad\u202c\u202c                  \u202bاسم الطالب (الرباعي)\u202a:\u202c\u202c\n\u202b\u202a202412345\u202c\u202c                    \u202bالرقم الجامعي\u202a:\u202c\u202c",
+		"Student registration form\nDana Haddad                 Student name:\n202412345                  University ID:",
+	} {
+		found := map[string]bool{}
+		for _, f := range New().Scan(text) {
+			found[f.Type] = true
+			if !f.Flag && f.Value != text[f.Start:f.End] {
+				t.Fatal("span mapping failed")
+			}
+		}
+		if !found[TypePerson] || !found[TypeStudentID] {
+			t.Errorf("missed table identities: %v", found)
+		}
+	}
+}

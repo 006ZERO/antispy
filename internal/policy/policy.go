@@ -52,7 +52,9 @@ func Default() Policy {
 	return Policy{
 		Default: Redact,
 		Rules: []Rule{
-			{Types: []string{"PRIVATE_KEY", "API_KEY", "STUDENT_RECORD"}, Action: Block},
+			// The category itself does not prohibit sharing; redact its identity fields.
+			{Types: []string{"STUDENT_RECORD"}, Action: Allow},
+			{Types: []string{"PRIVATE_KEY", "API_KEY"}, Action: Block},
 			{Types: []string{"PASSWORD", "IBAN", "CREDIT_CARD"}, Action: RouteLocal},
 			{Types: []string{"SOURCE_CODE", "FINANCIAL_DOC", "LEGAL_DOC", "HR_RECORD", "CONFIDENTIAL_MARKER"}, Action: RouteLocal},
 			{Types: []string{"JO_NATIONAL_ID", "STUDENT_ID", "PERSON_NAME", "PASSPORT", "PHONE", "EMAIL"}, Action: Redact},

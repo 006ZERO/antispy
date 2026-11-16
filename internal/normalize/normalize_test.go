@@ -46,3 +46,15 @@ func TestFoldFullWidthAndInvalidUTF8(t *testing.T) {
 		t.Fatalf("full span: %q", bad[a:b])
 	}
 }
+
+func TestPDFDirectionControlsMapBackToOriginal(t *testing.T) {
+	original := "\u202b\u202aDana Haddad\u202c\u202c"
+	folded, m := Fold(original)
+	if folded != "Dana Haddad" || m == nil {
+		t.Fatalf("unexpected PDF folding: %q", folded)
+	}
+	s, e := m.Orig(0, len(folded))
+	if original[s:e] != "Dana Haddad" {
+		t.Fatal("original value mapping failed")
+	}
+}

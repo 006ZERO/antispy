@@ -33,6 +33,8 @@ func fold(r rune) (rune, bool) {
 		return r - 0xFEE0, false
 	case r != ' ' && unicode.Is(unicode.Zs, r): // nonbreaking, thin and other horizontal spaces
 		return ' ', false
+	case r == 0x200E, r == 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+		return 0, true // PDF bidi direction controls; map findings back to the original text
 	case r == 0x200B, r == 0x200C, r == 0x200D, r == 0x2060, r == 0xFEFF, r == 0x00AD:
 		return 0, true // zero-width / soft hyphen: invisible, dropped
 	}

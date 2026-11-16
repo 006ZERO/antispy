@@ -10,7 +10,15 @@ import (
 // Cover-page labels are useful evidence even without a local name model.
 // Match values only; never redact the surrounding assignment or field labels.
 var academicID = regexp.MustCompile(`(?im)(?:^|[^\pL\pN_])(?:student[ \t]*(?:id|number|no\.?|#)|university[ \t]*(?:id|number|no\.?)|uni[ \t]*id|registration[ \t]*(?:number|no\.?)|الرقم[ \t]+الجامعي|رقم[ \t]+(?:الطالب|الطالبة|القيد)|الرقم[ \t]+الطلابي)(?:[ \t]*(?:number|no\.?))?[ \t]*[:：=#-]?[ \t]*(?:\r?\n[ \t]*)?([A-Z0-9][A-Z0-9/-]{3,23})`)
-var academicName = regexp.MustCompile(`(?im)(?:^|[\n\r\t])[ \t]*(?:student[ \t]+name|full[ \t]+name|name|submitted[ \t]+by|prepared[ \t]+by|اسم[ \t]+(?:الطالب|الطالبة)|الاسم(?:[ \t]+الكامل)?)[ \t]*[:：=][ \t]*(?:\r?\n[ \t]*)?([^\r\n\t]+)`)
+
+const formNameLabel = `(?:student[ \t]+name|full[ \t]+name|applicant(?:'s)?[ \t]+name|name|submitted[ \t]+by|prepared[ \t]+by|اسم[ \t]+(?:الطالب|الطالبة|مقدم[ \t]+الطلب)|الاسم(?:[ \t]+الكامل)?)` + `(?:[ \t]*\([^\r\n)]{1,30}\))?`
+
+var academicName = regexp.MustCompile(`(?im)(?:^|[\n\r\t])[ \t]*` + formNameLabel + `[ \t]*[:：=][ \t]*(?:\r?\n[ \t]*)?([^\r\n\t]+)`)
+
+// In an Arabic PDF table, a filled value is often to the LEFT of its label.
+var tableName = regexp.MustCompile(`(?im)^[ \t]*([^\r\n]+?)[ \t]{2,}` + formNameLabel + `[ \t]*[:：=]?[ \t]*$`)
+var tableID = regexp.MustCompile(`(?im)^[ \t]*([A-Z0-9][A-Z0-9/-]{3,23})[ \t]{2,}(?:student[ \t]*id|university[ \t]*id|الرقم[ \t]+الجامعي|رقم[ \t]+(?:الطالب|الطالبة|القيد))[ \t]*[:：=]?[ \t]*$`)
+
 var shortAcademicID = regexp.MustCompile(`(?im)(?:^|[^\pL\pN_])[ \t]*(?:id|id[ \t]+number|الرقم)[ \t]*[:：=#][ \t]*(?:\r?\n[ \t]*)?([A-Z0-9][A-Z0-9/-]{3,23})`)
 var academicContext = regexp.MustCompile(`(?i)assignment|university|student|اسم[ \t]+الطالب|واجب|جامعة|جامعي`)
 var nextAcademicField = regexp.MustCompile(`(?i)[ \t]+(?:id(?:[ \t]+number)?|student[ \t]*(?:id|number|no)|university[ \t]*id|uni[ \t]*id|course|section|date|الرقم[ \t]+الجامعي|رقم[ \t]+الطالب|الشعبة|المادة)[ \t]*[:：=#]`)
@@ -18,6 +26,7 @@ var nextAcademicField = regexp.MustCompile(`(?i)[ \t]+(?:id(?:[ \t]+number)?|stu
 func scanAcademic(text string) []Finding {
 	var out []Finding
 	matches := academicID.FindAllStringSubmatchIndex(text, -1)
+	matches = append(matches, tableID.FindAllStringSubmatchIndex(text, -1)...)
 	if academicContext.MatchString(text) {
 		matches = append(matches, shortAcademicID.FindAllStringSubmatchIndex(text, -1)...)
 	}
@@ -27,7 +36,9 @@ func scanAcademic(text string) []Finding {
 			out = append(out, Finding{Type: TypeStudentID, Start: s, End: e, Value: text[s:e], Priority: 65})
 		}
 	}
-	for _, m := range academicName.FindAllStringSubmatchIndex(text, -1) {
+	nameMatches := academicName.FindAllStringSubmatchIndex(text, -1)
+	nameMatches = append(nameMatches, tableName.FindAllStringSubmatchIndex(text, -1)...)
+	for _, m := range nameMatches {
 		s, e := m[2], m[3]
 		value := text[s:e]
 		if loc := nextAcademicField.FindStringIndex(value); loc != nil {

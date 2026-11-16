@@ -13,6 +13,7 @@ import (
 
 	"github.com/gju-team/antispy/internal/audit"
 	"github.com/gju-team/antispy/internal/document"
+	"github.com/gju-team/antispy/internal/policy"
 )
 
 func uploadRequest(t *testing.T, name string, data []byte) *http.Request {
@@ -236,12 +237,21 @@ func TestUploadedAssignmentIdentitiesRedacted(t *testing.T) {
 	}
 }
 
-func TestStudentFormsBlockBeforeAnyModelAndDoNotReturnContents(t *testing.T) {
+func TestExplicitStudentFormBlockPolicy(t *testing.T) {
 	for _, form := range []string{
 		"طلب تحويل مسار الخطة الدراسية\nاسم الطالب (الرباعي):\nالرقم الجامعي:",
 		"Student registration form\nStudent name: Dana Haddad\nStudent ID: 202412345",
 	} {
-		h, cloud, local := setup(t)
+		cloud, local := newMock("cloud"), newMock("local")
+		t.Cleanup(func() { cloud.Close(); local.Close() })
+		cfg := DefaultConfig()
+		cfg.CloudBaseURL = cloud.URL + "/v1"
+		cfg.LocalBaseURL = local.URL + "/v1"
+		pol := policy.Default()
+		pol.Rules = append(pol.Rules, policy.Rule{Types: []string{"STUDENT_RECORD"}, Action: policy.Block})
+		cfg.Policy = &pol
+		log, _ := audit.New("")
+		h := New(cfg, log).Handler()
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, uploadRequest(t, "student-form.txt", []byte(form)))
 		if rec.Code != 400 || rec.Header().Get("X-Antispy-Action") != "BLOCK" || !strings.Contains(rec.Body.String(), "antispy_document_blocked") {
@@ -266,6 +276,36 @@ func TestStudentFormsBlockBeforeAnyModelAndDoNotReturnContents(t *testing.T) {
 		h.ServeHTTP(events, httptest.NewRequest("GET", "/api/events", nil))
 		if strings.Contains(events.Body.String(), "Dana Haddad") || strings.Contains(events.Body.String(), "202412345") || strings.Contains(events.Body.String(), "student-form") {
 			t.Fatal("private contents in audit")
+		}
+	}
+}
+
+func TestRegistrationFormsRedactUnderDefaultPolicy(t *testing.T) {
+	for _, text := range []string{
+		"Student registration form\nFull name: Dana Haddad\nUniversity ID: 202412345\nEmail: customer@example.com",
+		"طلب تحويل مسار الخطة الدراسية\n\u202b\u202aDana Haddad\u202c\u202c                 \u202bاسم الطالب (الرباعي)\u202a:\u202c\u202c\n\u202b\u202a202412345\u202c\u202c                 \u202bالرقم الجامعي\u202a:\u202c\u202c",
+	} {
+		for _, stream := range []bool{false, true} {
+			h, cloud, _ := setup(t)
+			extraction := httptest.NewRecorder()
+			h.ServeHTTP(extraction, uploadRequest(t, "registration.txt", []byte(text)))
+			var extracted struct{ Text string }
+			if extraction.Code != 200 || json.Unmarshal(extraction.Body.Bytes(), &extracted) != nil {
+				t.Fatalf("default form upload blocked: %d", extraction.Code)
+			}
+			result := post(h, "Help complete this form.\n"+extracted.Text, stream)
+			if result.Code != 200 || result.Header().Get("X-Antispy-Action") != "REDACT" {
+				t.Fatalf("expected REDACT, got %d %v", result.Code, result.Header())
+			}
+			captured, count := cloud.seen()
+			if count != 1 || strings.Contains(captured, "Dana Haddad") || strings.Contains(captured, "202412345") || strings.Contains(captured, "customer@example.com") {
+				t.Fatal("personal data reached cloud")
+			}
+			for _, ph := range []string{"[PERSON_NAME_1]", "[STUDENT_ID_1]"} {
+				if !strings.Contains(captured, ph) {
+					t.Fatalf("missing %s", ph)
+				}
+			}
 		}
 	}
 }

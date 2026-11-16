@@ -31,11 +31,13 @@ Open [Anti-Spy Chat](http://127.0.0.1:8080/chat) and [Simulated cloud](http://12
 - **Reviewed sharing** builds a draft from selected department totals with generic labels and omits employee IDs and row-level pay. A department needs at least three unique IDs in each period included in the draft. Copy the reviewed text or open it in chat. Pressing **Send** in chat applies the active gateway policy.
 - **[Policy Sandbox](http://127.0.0.1:8080/policy)** compares the active fast rules with a temporary replacement rule on up to 12 samples. It leaves the active policy and audit counters untouched and calls neither model.
 
-### Restricted student forms
+### Registration forms
 
-Student registration and study-plan track-change forms are detected from English/Arabic form titles plus name and student-ID fields (`STUDENT_RECORD`). The default policy blocks them, including blank forms. Upload extraction rejects these forms before returning their text to Chat and before calling any AI model. Pasted versions are blocked by the same gateway policy. This is a rule-based check, not coverage of every possible university form layout. Companies can change the `STUDENT_RECORD` action in their policy configuration.
+Student registration and study-plan track-change forms may be uploaded for text review. The default policy allows the `STUDENT_RECORD` category while redacting detected personal fields such as names, student IDs, phone numbers and emails. `ALLOW` for the category does not exempt its text from detection or redaction. Explicit company block rules, secrets and strict-mode routing limits still apply.
 
-The extraction endpoint does not save uploaded files or extracted contents to disk or audit. Files exist temporarily in process memory while being checked. Blocked uploads are removed from the Chat attachment preview, and the browser-selected file is cleared. The original file remains on the user's computer. This does not promise secure memory erasure or control logging configured outside Anti-Spy.
+English/Arabic labels and table rows with values to the left of Arabic labels are supported, including PDF bidi controls. This is rule-based coverage, not a guarantee for every form or unlabeled value. Inspect Scan preview and the simulated receiver when testing with synthetic forms. Companies can set `STUDENT_RECORD` to `BLOCK` to reject these uploads.
+
+Extraction keeps uploads in process memory and does not save them to disk or audit. Original and extracted text may remain in the current browser view; the source file remains on the user's computer. This does not promise secure memory erasure or control logging configured outside Anti-Spy.
 
 ### Attach documents in Chat
 
