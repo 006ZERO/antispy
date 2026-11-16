@@ -87,8 +87,8 @@ func TestClassifierTimeoutFailOpenAndClosed(t *testing.T) {
 
 func TestClassifierSkippedWhenAlreadyLocal(t *testing.T) {
 	h, _ := clsGateway(t, "NONE", 400*time.Millisecond, "BLOCK")
-	// a key already forces local; the slow classifier must not be consulted
-	rec := post(h, "db_password = hunter2hunter and some more padding text here to pass the minimum length", false)
+	// an IBAN already forces local; the slow classifier must not be consulted
+	rec := post(h, "IBAN: JO94CBJO0010000000000131000302 and some more padding text here to pass the minimum length", false)
 	if rec.Header().Get("X-Antispy-Route") != "local" {
 		t.Fatalf("headers: %v", rec.Header())
 	}

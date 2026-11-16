@@ -25,6 +25,10 @@ var secretPatterns = []struct {
 
 // key = value style assignments: api_key="...", password: hunter2, ...
 var reAssign = regexp.MustCompile(`(?i)(?:api[ _\-]?key|apikey|secret|token|passwd|password|pwd|access[_\-]?key|auth)[\w\-]*["']?\s*[:=]\s*["']?([^\s"'<>,;]{6,})`)
+
+// Explicit labels protect short passwords and quoted passphrases too.
+var rePassword = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:[a-z0-9_]+[_-])?(?:password|passwd|pwd|كلمة[ \t]+(?:المرور|السر)|كلمه[ \t]+(?:المرور|السر)|باسورد|باسوورد)(?:[ \t]*(?:[:=：])|[ \t]+(?:is|هي|هو))[ \t]*(?:\r?\n[ \t]*)?("[^"\r\n]+"|'[^'\r\n]+'|[^\s"'<>,;]+)`)
+var rePasswordPlaceholder = regexp.MustCompile(`^\[PASSWORD_[1-9][0-9]*\][.!?)]*$`)
 var reKeyPhrase = regexp.MustCompile(`(?i)\b(?:my|our)[ \t]+(?:api[ _-]?key|access[ _-]?token|client[ _-]?secret)[ \t]+(?:is[ \t]+)?["']?([^\s"'<>,;]{8,})`)
 var reAPIKeyPlaceholder = regexp.MustCompile(`^\[API_KEY_[1-9][0-9]*\][.!?)]*$`)
 
@@ -39,6 +43,18 @@ func scanSecrets(text string) []Finding {
 		out = append(out, findAll(text, p.re, p.typ, p.prio, nil)...)
 	}
 
+	for _, m := range rePassword.FindAllStringSubmatchIndex(text, -1) {
+		start, end := m[2], m[3]
+		if text[start] == '"' || text[start] == '\'' {
+			start++
+			end--
+		}
+		value := text[start:end]
+		if rePasswordPlaceholder.MatchString(value) || looksLikeCode(strings.ToLower(value)) {
+			continue
+		}
+		out = append(out, Finding{Type: TypePassword, Start: start, End: end, Value: value, Priority: 80})
+	}
 	for _, m := range append(reAssign.FindAllStringSubmatchIndex(text, -1), reKeyPhrase.FindAllStringSubmatchIndex(text, -1)...) {
 		keyPart := strings.ToLower(text[m[0]:m[2]])
 		vs, ve := m[2], m[3]
@@ -46,12 +62,9 @@ func scanSecrets(text string) []Finding {
 		lower := strings.ToLower(val)
 
 		if strings.Contains(keyPart, "pass") || strings.Contains(keyPart, "pwd") {
-			if looksLikeCode(lower) {
-				continue
-			}
-			out = append(out, Finding{Type: TypePassword, Start: vs, End: ve, Value: val, Priority: 80})
 			continue
 		}
+
 		if len(val) < 8 || reAPIKeyPlaceholder.MatchString(val) || looksLikeCode(lower) || shannon(val) < 3.0 {
 			continue
 		}

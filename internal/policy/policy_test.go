@@ -10,6 +10,7 @@ func TestDecide(t *testing.T) {
 		want   Action
 	}{
 		{"nothing", map[string]int{}, Allow},
+		{"password redacts", map[string]int{"PASSWORD": 1}, Redact},
 		{"phone only", map[string]int{"PHONE": 1}, Redact},
 		{"id and email", map[string]int{"JO_NATIONAL_ID": 1, "EMAIL": 1}, Redact},
 		{"api key", map[string]int{"API_KEY": 1}, Block},

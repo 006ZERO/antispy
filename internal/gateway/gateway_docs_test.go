@@ -131,8 +131,8 @@ func TestLocalCapReachesLocalServerOnly(t *testing.T) {
 	cfg.CloudBaseURL, cfg.LocalBaseURL, cfg.LocalMaxTokens = cloud.URL+"/v1", local.URL+"/v1", 77
 	lg, _ := audit.New("")
 	h := New(cfg, lg).Handler()
-	post(h, "db_password = hunter2hunter here", false) // goes local
-	post(h, "hello there, plain question", false)      // goes to cloud
+	post(h, "IBAN: JO94CBJO0010000000000131000302 here", false) // goes local
+	post(h, "hello there, plain question", false)               // goes to cloud
 	ls, _ := local.seen()
 	cs, _ := cloud.seen()
 	if !strings.Contains(ls, `"max_tokens":77`) {

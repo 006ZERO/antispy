@@ -227,13 +227,13 @@ func TestRedactAndRestore(t *testing.T) {
 
 func TestSecretRoutesLocalWithOriginalText(t *testing.T) {
 	h, cloud, local := setup(t)
-	in := "debug this: db_password = hunter2hunter"
+	in := "debug this: IBAN: JO94CBJO0010000000000131000302"
 	rec := post(h, in, false)
 	if _, n := cloud.seen(); n != 0 {
 		t.Fatal("CLOUD WAS CALLED WITH A SECRET")
 	}
 	sent, _ := local.seen()
-	if !strings.Contains(sent, "hunter2hunter") || !strings.Contains(sent, "qwen-test") {
+	if !strings.Contains(sent, "JO94CBJO0010000000000131000302") || !strings.Contains(sent, "qwen-test") {
 		t.Fatalf("local should get original text and local model name: %s", sent)
 	}
 	if rec.Header().Get("X-Antispy-Route") != "local" || reply(t, rec) != "local: "+in {
@@ -382,9 +382,9 @@ func TestLocalUnavailableFallsBackToRedact(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.CloudBaseURL, cfg.LocalBaseURL = cloud.URL+"/v1", ""
 	lg, _ := audit.New("")
-	rec := post(New(cfg, lg).Handler(), "db_password = hunter2hunter", false)
+	rec := post(New(cfg, lg).Handler(), "IBAN: JO94CBJO0010000000000131000302", false)
 	sent, _ := cloud.seen()
-	if strings.Contains(sent, "hunter2hunter") || rec.Header().Get("X-Antispy-Action") != "REDACT" {
+	if strings.Contains(sent, "JO94CBJO0010000000000131000302") || rec.Header().Get("X-Antispy-Action") != "REDACT" {
 		t.Fatalf("secret leaked or wrong action: %s %v", sent, rec.Header())
 	}
 }
@@ -534,7 +534,7 @@ func TestOutputScanRunsBeforeRestore(t *testing.T) {
 
 func TestLocalReplyIsNotOutputScanned(t *testing.T) {
 	h, _, _ := setup(t)
-	in := "debug db_password = hunter2hunter"
+	in := "debug IBAN: JO94CBJO0010000000000131000302"
 	if got := reply(t, post(h, in, false)); got != "local: "+in {
 		t.Fatalf("local echo of the user's own secret must be left alone: %q", got)
 	}

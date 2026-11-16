@@ -85,7 +85,7 @@ The gateway reports decisions using `X-Antispy-Action`, `X-Antispy-Route`, and `
 |---|---|
 | `PRIVATE_KEY` | PEM blocks (full or truncated paste) |
 | `API_KEY` | AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT patterns; `api_key = "..."` assignments; long high-entropy tokens |
-| `PASSWORD` | `password = ...` assignments (ignores `os.Getenv(...)`, `YOUR_KEY_HERE`, etc.) |
+| `PASSWORD` | English/Arabic password labels, assignments and “my password is …”, including quoted values (ignores `os.Getenv(...)`, `YOUR_KEY_HERE`, etc.) |
 | `JO_NATIONAL_ID` | 10 digits, not starting with 0, with an ID keyword (English/Arabic) nearby, or the `9xxxxxxxxx` shape |
 | `STUDENT_ID`, labeled `PERSON_NAME` | English/Arabic assignment labels such as `Student Name:`, `Name:`, `University ID:`, `اسم الطالب:` and `الرقم الجامعي:`; repeated exact values are masked too. Unlabeled names still need the semantic tier. Image-only PDFs need OCR. |
 | `PASSPORT` | alphanumeric 7-9 chars next to the word passport / جواز |
@@ -132,7 +132,7 @@ It reports how many documents stayed local (the leak risk is the rest) and how m
 Two sections in the JSON config (see `config.example.json`).
 
 **Prompt policy (`policy`)**: the strictest action among all findings wins.
-By default, Anti-Spy blocks API keys and private keys pasted into prompts before contacting a model. Passwords, IBANs and cards go to the local model. IDs, passports, phones and emails are redacted. Five or more findings can route a request locally.
+By default, Anti-Spy blocks API keys and private keys pasted into prompts before contacting a model. IBANs and cards go to the local model. Passwords, names, student IDs, national IDs, passports, phones and emails are redacted. Five or more findings can route a request locally.
 
 **Reply policy (`output`)**: decided per finding. `REDACT` swaps the span for `[REDACTED_<TYPE>]`; `BLOCK` withholds the whole reply (`finish_reason: "content_filter"`); `ALLOW` leaves it. Defaults: private keys block; API keys, passwords, cards and IBANs are redacted; everything else is allowed, since replies legitimately contain emails and phone numbers. Set `"output": {"enabled": false}` to turn it off.
 
