@@ -96,7 +96,7 @@ The gateway reports decisions using `X-Antispy-Action`, `X-Antispy-Route`, and `
 
 ## Semantic tier: names and organisations
 
-Regex cannot recognise "Ahmad Khalil" or "Petra Logistics LLC". With the semantic tier on, the **local** model (Ollama) is asked, with a short instruction prompt, which private people and organisations appear in the text. They become `PERSON_NAME` / `ORG_NAME` findings and are redacted and restored like everything else. The text goes to your own machine, never to the cloud.
+Explicit name labels such as `customer account name is …`, `client name: …`, `my name is …`, and `اسم العميل: …` use the fast rules. Unlabeled names such as "Ahmad Khalil" or "Petra Logistics LLC" require the semantic tier. With the semantic tier on, the **local** model (Ollama) is asked, with a short instruction prompt, which private people and organisations appear in the text. They become `PERSON_NAME` / `ORG_NAME` findings and are redacted and restored like everything else. The text goes to your own machine, never to the cloud.
 
 ```bash
 ANTISPY_SEMANTIC=1 ANTISPY_LOCAL_MODEL=qwen2.5:7b ./antispy     # or "semantic": {"enabled": true} in the config

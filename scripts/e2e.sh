@@ -105,6 +105,8 @@ payroll='INTERNAL USE ONLY. Synthetic payroll: Employee A earns JOD 1,450. Emplo
 private_key=$'-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----'
 code=$'Why is this slow?\nfunc total(items []Item) float64 {\n    sum := 0.0\n    for _, it := range items {\n        sum += it.Price\n    }\n    return sum\n}'
 
+case_ 'password and customer account name' REDACT cloud true 'my password is Tiny42! and customer account name is omar' \
+  '[PASSWORD_1]=Tiny42!' '[PERSON_NAME_1]=omar'
 case_ 'password in English prose' REDACT cloud false 'My password is Tiny42!' '[PASSWORD_1]=Tiny42!'
 case_ 'short Arabic password' REDACT cloud true 'كلمة المرور: ١٢٣٤' '[PASSWORD_1]=١٢٣٤'
 case_ 'clean question' ALLOW cloud false 'Explain how goroutines work in Go.'
