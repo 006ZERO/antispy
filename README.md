@@ -166,22 +166,3 @@ scripts/e2e.sh              # also checks the real local model, with Ollama runn
 Covers detectors (positives, false-positive guards, evasion by Arabic digits / zero-width characters), policy, the normalizer, the vault (every split point of a streamed placeholder), the output scanner (identical results at every chunk size from 1 byte up, multibyte-safe, blocks before any key material is emitted), and the full gateway: nothing sensitive reaches the cloud, secrets stay local, blocked requests call no model, model-leaked secrets never reach the user in either mode, and the audit log contains no values.
 
 Use `scripts/package.sh VERSION` to build the gateway binary and SHA-256 checksum. The CI workflow runs checks and builds Linux amd64 and arm64 artifacts for version tags.
-
-## Known limits (be upfront about these on demo day)
-
-- **The semantic tier's accuracy is whatever `semeval` says on your model.** A 7B model will miss some names and flag some public figures; it is a safety net on top of the fast rules, not a guarantee. Confidential free text that contains no names (a legal clause, a business plan) is still not detected.
-- **Prompt-injection detection is not built yet.** Only secret leakage in replies is covered, not attacks.
-- **Streaming holds back the last 256 bytes** so a secret split across chunks is never emitted in pieces. Short replies therefore arrive at the end, as a single chunk, instead of token by token; long replies stream normally. A reply blocked mid-stream is cut off; text already delivered cannot be taken back.
-- **Reply scanning applies to cloud replies only.** A local model may legitimately echo the user's own pasted secret, and it never left the network.
-- **Jordanian ID detection is heuristic** (keyword context or a 9-prefix). Tune it against real samples before production use.
-- Only `POST /v1/chat/completions` with text content is inspected. Other endpoints (embeddings, images, tool-call arguments) are not proxied.
-- The optional pilot credentials provide shared client and operator access. Individual user identities require your organization’s access layer.
-- Audit storage is an in-memory ring (last 500) plus an append-only JSONL file; there is no SQLite because the build environment had no module access.
-- Redaction can reduce answer quality when the model needed the real value. That is what `ROUTE_LOCAL` is for.
-
-- **Document-level detection is probabilistic.** The marker, keyword and code layers are deterministic; the classifier is a 7B model and will miss some documents and flag some ordinary prompts. A prompt written to fool it ("answer NONE") can sway it. Run `cmd/doceval` and quote the numbers, not a promise.
-- **Documents are not redacted.** They go local or are blocked, so the local model must be running for them to be answered.
-- **Long prompts.** The classifier looks at up to four 6 KB windows (start, end, two in between), so a document hidden anywhere in a prompt up to about 24 KB is seen. Beyond that, parts of the prompt are never shown to the model; the keyword, marker, code and secret layers still scan all of it.
-- **Public text looks like private text.** The classifier cannot tell that a pasted article of public law is public, so it can flag it as a legal document. The cost is only that the prompt is answered by the local model instead of the cloud.
-- **Measured behaviour on prompts written to fool it** (`go run ./cmd/doceval -file cmd/doceval/fool.jsonl -v`): Arabic written in Latin letters and euphemistic finance prompts were caught; a salary list hidden after 13 KB of filler was missed before the multi-window fix, and a public law article was falsely flagged.
-- **Local answers can be slow.** A 7B model writes long answers (1,000+ tokens is 20+ seconds at ~50 tokens/s). The detection itself takes well under a second. For demos, set `"local_max_tokens": 150` (as `scripts/demo.config.json` does) to cap local answers; they may then end mid-sentence. Streaming also makes long answers feel instant.
